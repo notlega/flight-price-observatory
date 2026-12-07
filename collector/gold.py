@@ -60,3 +60,64 @@ def base_view_sql(source_glob: str) -> str:
             ORDER BY searched_at, booking_token
         ) = 1
     """
+
+
+def route_daily_profile_sql(silver_glob: str) -> str:
+    """Build the ``route_daily_profile`` table SQL (ADR-0007 deliverable 1).
+
+    One row per ``(origin, destination, dep_date, search_date)`` over OUTBOUND
+    offers. ``n_offers`` counts all offers from raw silver (priced or not, any
+    currency); fare counts and price stats come from ``gold_base`` (priced SGD
+    only, dedup-guarded). Cells with offers but no fares carry NULL price
+    stats and ``n_fares = 0``. ``gold_base`` must already exist on the
+    connection.
+    """
+    return f"""
+        WITH offers AS (
+            SELECT
+                origin,
+                destination,
+                dep_date,
+                searched_at::DATE AS search_date,
+                count(*) AS n_offers
+            FROM read_parquet('{_sql_literal(silver_glob)}')
+            WHERE direction = 'OUTBOUND'
+            GROUP BY 1, 2, 3, 4
+        ),
+        stats AS (
+            SELECT
+                origin,
+                destination,
+                dep_date,
+                searched_at::DATE AS search_date,
+                count(*) AS n_fares,
+                count(DISTINCT run_ts) AS n_runs,
+                MIN(price) AS price_min,
+                ROUND(QUANTILE_CONT(price, 0.25), 2)::DECIMAL(12, 2) AS price_p25,
+                ROUND(QUANTILE_CONT(price, 0.5), 2)::DECIMAL(12, 2) AS price_median,
+                ROUND(QUANTILE_CONT(price, 0.75), 2)::DECIMAL(12, 2) AS price_p75,
+                MAX(price) AS price_max
+            FROM gold_base
+            WHERE direction = 'OUTBOUND'
+            GROUP BY 1, 2, 3, 4
+        )
+        SELECT
+            o.origin,
+            o.destination,
+            o.dep_date,
+            o.search_date,
+            o.n_offers,
+            COALESCE(s.n_fares, 0) AS n_fares,
+            s.n_runs,
+            s.price_min,
+            s.price_p25,
+            s.price_median,
+            s.price_p75,
+            s.price_max
+        FROM offers o
+        LEFT JOIN stats s
+            ON  o.origin = s.origin
+            AND o.destination = s.destination
+            AND o.dep_date = s.dep_date
+            AND o.search_date = s.search_date
+    """
