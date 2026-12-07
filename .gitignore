@@ -354,6 +354,7 @@ storage/raw/
 storage/db/
 storage/silver/
 storage/silver_r2/
+storage/gold/
 storage/proxy_cache.json
 
 # One-time scripts (do NOT commit)

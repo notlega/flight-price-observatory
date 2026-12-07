@@ -117,7 +117,7 @@ Totals: 55 runs, 986 files, ~740 MB, ~23.6M rows (v2 re-projection from bronze r
 
 Missing days are permanent where noted: past booking-window dates are unsearchable, so a failed/lost run cannot be re-collected. 0818/0826/0831/0902 have neither bronze nor silver. Draft releases: `bronze-20260830` holds full (0830) + w60 (0901), but lost w30 (0831) + w90 (0902); `bronze-20260903` holds w30 (0904) + w60 (0905), but lost day0 full (0903) + w90 (0906) — re-covered by cycle-20260907.
 
-**Analytics.** DuckDB SQL queries against Parquet. Route comparisons, seasonal trends, booking window analysis. Gold layer (aggregated route profiles, buy-advice, spike alerts) — implementation runbook for collaborators: [docs/gold_layer.md](docs/gold_layer.md).
+**Analytics.** DuckDB SQL queries against Parquet. Route comparisons, seasonal trends, booking window analysis. Gold layer — **implemented Dec 2026** (see [docs/gold_layer.md](docs/gold_layer.md) + [ADR-0007](docs/decisions/0007-gold-layer.md)): six tables — `route_daily_profile` (+ `airline_share`, `stops_distribution`), `lead_time_curve`, `forward_curve`, `price_spike_warning` — built by `cli gold`, published via `cli publish --tier gold` to `gold/<table>/` in the R2 bucket.
 
 **Presentation.** (Future) Dashboard -- Streamlit + Plotly. Decoupled from pipeline. Consumes processed datasets only.
 
@@ -146,7 +146,7 @@ Missing days are permanent where noted: past booking-window dates are unsearchab
 flight-price-observatory/
 +-- .github/
 |   +-- workflows/          # ci.yml (lint + test), collect.yml (scheduled collection)
-+-- cli/                    # CLI entry points (search, convert, transform, publish)
++-- cli/                    # CLI entry points (search, convert, transform, publish, gold)
 +-- collector/              # core package: providers, services, models
 |   +-- providers/          #   one dir per flight data source (BaseProvider)
 |   +-- services/           #   pipeline + rate limiter
@@ -173,7 +173,7 @@ Core collection logic. Provider-agnostic pipeline. New provider = new file under
 
 ### storage/
 
-`raw/` -- final JSONL output. `db/` -- SQLite search state (always kept; retries/`--continue` read it). `silver/` -- Parquet output of `cli transform`.
+`raw/` -- final JSONL output. `db/` -- SQLite search state (always kept; retries/`--continue` read it). `silver/` -- Parquet output of `cli transform`. `gold/` -- local output of `cli gold` (published to R2 `gold/<table>/`). Local silver sync cache lives in `silver_r2/`.
 
 ## Getting Started
 
@@ -222,9 +222,15 @@ uv run python -m cli convert storage/db/search_state.db --output /tmp/out.jsonl
 # Transform raw JSONL to Parquet (silver), Hive-partitioned by route
 uv run python -m cli transform --input storage/raw/search_20260817_040546.jsonl
 
+# Build gold analytics tables from local silver Parquet (sync via scripts/sync_silver.py)
+uv run python -m cli gold
+
 # Publish silver to Cloudflare R2 (env: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID,
 # R2_SECRET_ACCESS_KEY, R2_BUCKET)
 uv run python -m cli publish
+
+# Publish gold tier to R2
+uv run python -m cli publish --tier gold
 
 # Run tests + lint
 uv run pytest
@@ -261,7 +267,15 @@ uv run lint
 
 | Flag        | Default | Description          |
 |-------------|---------|----------------------|
-| `--input`   | `storage/silver` | Parquet directory to upload |
+| `--tier`    | `silver` | Tier to upload: `silver` or `gold` (sets input default and key prefix) |
+| `--input`   | per-tier | Parquet directory to upload (`storage/silver` / `storage/gold`) |
+
+`gold` flags:
+
+| Flag        | Default | Description          |
+|-------------|---------|----------------------|
+| `--input`   | `storage/silver_r2` | Local silver Parquet directory (sync via `scripts/sync_silver.py`) |
+| `--output`  | `storage/gold` | Output directory for gold tables |
 
 ## Roadmap
 
@@ -272,7 +286,7 @@ uv run lint
 - [x] Adaptive collection schedule (4-day cycle: full 0-270d, then 0-30d/0-60d/0-90d — see ADR-0006) ([@notlega](https://github.com/notlega))
 - [x] Bronze bundles in GitHub Releases (gzip) + R2 upload of silver Parquet ([@notlega](https://github.com/notlega))
 - [x] Bronze->silver Parquet transformation (DuckDB) ([@notlega](https://github.com/notlega))
-- [ ] DuckDB analytical queries ([@josephyqf](https://github.com/josephyqf))
+- [x] Gold layer: DuckDB analytical tables — route profiles, lead curves, forward curves, spike alerts ([@josephyqf](https://github.com/josephyqf))
 - [ ] Interactive dashboard ([@josephyqf](https://github.com/josephyqf))
 - [ ] Price forecasting ML models ([@josephyqf](https://github.com/josephyqf))
 - [ ] Additional providers ([@notlega](https://github.com/notlega))
