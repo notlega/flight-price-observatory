@@ -201,3 +201,36 @@ def lead_time_curve_sql(silver_glob: str) -> str:
         JOIN run_family USING (run_ts)
         GROUP BY 1, 2, 3, 4, 5
     """
+
+
+def forward_curve_sql() -> str:
+    """Build the ``forward_curve`` table SQL (ADR-0007 deliverable 3).
+
+    One row per ``(origin, destination, dep_date, search_date)``: the day's
+    minimum fare and the running minimum across search days (cheapest-ever
+    as of that date — the purchase-now signal). OUTBOUND only, matching the
+    other gold tables; RETURN legs are a trivial extension if needed later.
+    ``gold_base`` must already exist on the connection.
+    """
+    return """
+        WITH daily AS (
+            SELECT
+                origin,
+                destination,
+                dep_date,
+                searched_at::DATE AS search_date,
+                MIN(price) AS price_min,
+                count(*) AS n_fares
+            FROM gold_base
+            WHERE direction = 'OUTBOUND'
+            GROUP BY 1, 2, 3, 4
+        )
+        SELECT
+            *,
+            MIN(price_min) OVER (
+                PARTITION BY origin, destination, dep_date
+                ORDER BY search_date
+                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            ) AS min_fare_so_far
+        FROM daily
+    """

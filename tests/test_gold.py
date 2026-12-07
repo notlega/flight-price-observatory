@@ -468,3 +468,95 @@ def test_lead_curve_support_counts(lead_parquet: str) -> None:
     by_key = {(r[0], r[1], r[2]): (r[3], r[4]) for r in rows}
     assert by_key[("full", "one_way", 1)] == (2, 1)
     assert by_key[("full", "one_way", 0)] == (1, 1)
+
+
+# --- forward_curve (ADR-0007 deliverable 3) ---
+
+
+@pytest.fixture
+def forward_parquet(tmp_path: Path) -> str:
+    """Fixture with a 3-day fare path (drop then rise) and a second dep date."""
+    path = tmp_path / "forward.parquet"
+    con = duckdb.connect()
+    con.execute(
+        """
+        CREATE TABLE t (
+            origin VARCHAR, destination VARCHAR, dep_date DATE,
+            return_date DATE, direction VARCHAR, searched_at TIMESTAMP,
+            price DECIMAL(12, 2), price_present BOOLEAN, currency VARCHAR,
+            duration_minutes INT, stops INT, airline VARCHAR,
+            booking_token VARCHAR, run_ts VARCHAR, lead_days INT,
+            itinerary_id VARCHAR
+        )
+        """
+    )
+    rows = [
+        # cell SIN->KUL dep 2026-08-25: daily mins 150 -> 120 -> 180 (rises)
+        _row(price="150.00", run_ts="20260820_040000",
+             searched="2026-08-20 04:00:00", itinerary_id="A"),
+        _row(price="120.00", run_ts="20260821_040000",
+             searched="2026-08-21 04:00:00", itinerary_id="B"),
+        _row(price="180.00", run_ts="20260822_040000",
+             searched="2026-08-22 04:00:00", itinerary_id="C"),
+        # cell SIN->KUL dep 2026-08-30: independent running min
+        _row(price="90.00", run_ts="20260820_040000", dep_date="2026-08-30",
+             searched="2026-08-20 04:00:00", itinerary_id="D"),
+        _row(price="95.00", run_ts="20260821_040000", dep_date="2026-08-30",
+             searched="2026-08-21 04:00:00", itinerary_id="E"),
+        # ROUND_TRIP must be excluded
+        _row(price="300.00", run_ts="20260821_040000",
+             searched="2026-08-21 04:00:00", direction="ROUND_TRIP",
+             return_date="2026-08-31", itinerary_id="F"),
+    ]
+    con.executemany(
+        "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    con.execute(f"COPY t TO '{path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'zstd')")
+    con.close()
+    return path.as_posix()
+
+
+def _forward_rows(source: str, columns: str = "*") -> list[tuple]:
+    from collector.gold import base_view_sql, forward_curve_sql
+
+    con = duckdb.connect()
+    con.execute(base_view_sql(source))
+    return con.execute(
+        f"SELECT {columns} FROM ({forward_curve_sql()})"
+    ).fetchall()
+
+
+def test_forward_curve_running_min(forward_parquet: str) -> None:
+    """Daily mins 150/120/180 -> running min 150/120/120 (stays at floor)."""
+    rows = _forward_rows(
+        forward_parquet,
+        columns="dep_date, search_date, price_min, min_fare_so_far, n_fares",
+    )
+    cell = sorted(r for r in rows if r[0].isoformat() == "2026-08-25")
+    assert cell == [
+        (date(2026, 8, 25), date(2026, 8, 20), Decimal("150.00"), Decimal("150.00"), 1),
+        (date(2026, 8, 25), date(2026, 8, 21), Decimal("120.00"), Decimal("120.00"), 1),
+        (date(2026, 8, 25), date(2026, 8, 22), Decimal("180.00"), Decimal("120.00"), 1),
+    ]
+
+
+def test_forward_curve_partitioned_by_dep_date(forward_parquet: str) -> None:
+    """Second dep date runs its own curve: 90/95 -> running min 90/90."""
+    rows = _forward_rows(
+        forward_parquet,
+        columns="dep_date, search_date, price_min, min_fare_so_far",
+    )
+    cell = sorted(r for r in rows if r[0].isoformat() == "2026-08-30")
+    assert cell == [
+        (date(2026, 8, 30), date(2026, 8, 20), Decimal("90.00"), Decimal("90.00")),
+        (date(2026, 8, 30), date(2026, 8, 21), Decimal("95.00"), Decimal("90.00")),
+    ]
+
+
+def test_forward_curve_excludes_roundtrip(forward_parquet: str) -> None:
+    """No round-trip fares in the curve."""
+    rows = _forward_rows(forward_parquet, columns="origin, destination, dep_date")
+    assert all(r[2].isoformat() == "2026-08-25" or r[2].isoformat() == "2026-08-30"
+               for r in rows)
+    assert len(rows) == 5  # 3 + 2 daily cells, round-trip dropped
