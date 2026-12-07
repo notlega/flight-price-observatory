@@ -560,3 +560,110 @@ def test_forward_curve_excludes_roundtrip(forward_parquet: str) -> None:
     assert all(r[2].isoformat() == "2026-08-25" or r[2].isoformat() == "2026-08-30"
                for r in rows)
     assert len(rows) == 5  # 3 + 2 daily cells, round-trip dropped
+
+
+# --- price_spike_warning (ADR-0007 deliverable 4) ---
+
+
+@pytest.fixture
+def spike_parquet(tmp_path: Path) -> str:
+    """Fixture: one spiked cell, one stable cell, one no-baseline, one thin."""
+    path = tmp_path / "spike.parquet"
+    con = duckdb.connect()
+    con.execute(
+        """
+        CREATE TABLE t (
+            origin VARCHAR, destination VARCHAR, dep_date DATE,
+            return_date DATE, direction VARCHAR, searched_at TIMESTAMP,
+            price DECIMAL(12, 2), price_present BOOLEAN, currency VARCHAR,
+            duration_minutes INT, stops INT, airline VARCHAR,
+            booking_token VARCHAR, run_ts VARCHAR, lead_days INT,
+            itinerary_id VARCHAR
+        )
+        """
+    )
+    rows = [
+        # A: dep Sat 2026-09-05 (week Mon 08-31). Baseline 3 fares [90,100,110]
+        # -> median 100; eval-day fare 200 -> +100% -> flagged True.
+        _row(price="90.00", run_ts="20260820_040000", dep_date="2026-09-01",
+             searched="2026-08-20 04:00:00", itinerary_id="A0"),
+        _row(price="100.00", run_ts="20260820_040000", dep_date="2026-09-05",
+             searched="2026-08-20 04:00:00", itinerary_id="A1"),
+        _row(price="110.00", run_ts="20260820_040000", dep_date="2026-09-05",
+             searched="2026-08-20 04:00:00", itinerary_id="A2"),
+        _row(price="200.00", run_ts="20260822_040000", dep_date="2026-09-05",
+             searched="2026-08-22 04:00:00", itinerary_id="A3"),
+        # B: dep Fri 2026-09-11 (week Mon 09-07, isolated from A's week).
+        # Baseline [100,100] median 100; eval 102 -> +2% -> flagged False.
+        _row(price="100.00", run_ts="20260820_040000", dep_date="2026-09-11",
+             searched="2026-08-20 04:00:00", itinerary_id="B1"),
+        _row(price="100.00", run_ts="20260820_040000", dep_date="2026-09-11",
+             searched="2026-08-20 04:00:00", itinerary_id="B2"),
+        _row(price="102.00", run_ts="20260822_040000", dep_date="2026-09-11",
+             searched="2026-08-22 04:00:00", itinerary_id="B3"),
+        # C: dep 2026-09-18, eval day only -> no baseline -> flagged NULL.
+        _row(price="150.00", run_ts="20260822_040000", dep_date="2026-09-18",
+             searched="2026-08-22 04:00:00", itinerary_id="C1"),
+        # D: dep 2026-09-25, single baseline fare (thin) -> flagged NULL,
+        # pct still reported.
+        _row(price="99.00", run_ts="20260820_040000", dep_date="2026-09-24",
+             searched="2026-08-20 04:00:00", itinerary_id="D1"),
+        _row(price="150.00", run_ts="20260822_040000", dep_date="2026-09-25",
+             searched="2026-08-22 04:00:00", itinerary_id="D2"),
+    ]
+    con.executemany(
+        "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    con.execute(f"COPY t TO '{path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'zstd')")
+    con.close()
+    return path.as_posix()
+
+
+def _spike_rows(source: str) -> list[tuple]:
+    from collector.gold import base_view_sql, spike_warning_sql
+
+    con = duckdb.connect()
+    con.execute(base_view_sql(source))
+    sql = spike_warning_sql(
+        threshold_pct=25.0, min_current_fares=1, min_baseline_fares=2
+    )
+    return con.execute(f"SELECT * FROM ({sql})").fetchall()
+
+def test_spike_flagged_when_above_threshold(spike_parquet: str) -> None:
+    """Cell A: baseline median 100 vs current 200 -> +100% -> flagged True."""
+    rows = [r for r in _spike_rows(spike_parquet) if r[2].isoformat() == "2026-09-05"]
+    assert len(rows) == 1
+    _, _, _, current, _, baseline, _, pct, flagged = rows[0]
+    assert current == 200.0
+    assert baseline == 100.0
+    assert pct == 100.0
+    assert flagged is True
+
+
+def test_spike_not_flagged_when_stable(spike_parquet: str) -> None:
+    """Cell B: +2% vs baseline -> flagged False."""
+    rows = [r for r in _spike_rows(spike_parquet) if r[2].isoformat() == "2026-09-11"]
+    assert rows[0][7] == 2.0
+    assert rows[0][8] is False
+
+
+def test_spike_null_baseline_no_flag(spike_parquet: str) -> None:
+    """Cell C: no baseline fares -> baseline/pct/flag all NULL."""
+    rows = [r for r in _spike_rows(spike_parquet) if r[2].isoformat() == "2026-09-18"]
+    assert rows[0][5] is None
+    assert rows[0][7] is None
+    assert rows[0][8] is None
+
+
+def test_spike_thin_baseline_suppressed(spike_parquet: str) -> None:
+    """Cell D: 1 baseline fare < min_baseline_fares=2 -> pct reported, no flag."""
+    rows = [r for r in _spike_rows(spike_parquet) if r[2].isoformat() == "2026-09-25"]
+    assert rows[0][7] == 51.5
+    assert rows[0][8] is None
+
+
+def test_spike_eval_day_is_latest_search_date(spike_parquet: str) -> None:
+    """Only the latest search date is evaluated: 4 cells, all from 08-22."""
+    rows = _spike_rows(spike_parquet)
+    assert len(rows) == 4
