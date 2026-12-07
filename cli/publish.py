@@ -1,4 +1,4 @@
-"""Publish subcommand: upload silver Parquet to Cloudflare R2."""
+"""Publish subcommand: upload silver/gold Parquet tiers to Cloudflare R2."""
 
 import argparse
 import logging
@@ -9,6 +9,10 @@ from typing import Protocol
 logger = logging.getLogger(__name__)
 
 DEFAULT_SILVER_DIR = "storage/silver"
+DEFAULT_GOLD_DIR = "storage/gold"
+
+TIERS = ("silver", "gold")
+_DEFAULT_INPUTS = {"silver": DEFAULT_SILVER_DIR, "gold": DEFAULT_GOLD_DIR}
 
 _ENV_KEYS = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
 
@@ -23,12 +27,18 @@ def configure_parser(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],  # type: ignore[reportPrivateUsage]
 ) -> None:
     """Register the ``publish`` subcommand on ``subparsers``."""
-    p = subparsers.add_parser("publish", help="Upload silver Parquet to R2")
+    p = subparsers.add_parser("publish", help="Upload Parquet tiers to R2")
+    p.add_argument(
+        "--tier",
+        choices=TIERS,
+        default="silver",
+        help="Storage tier to upload (default: silver)",
+    )
     p.add_argument(
         "--input",
         type=str,
-        default=DEFAULT_SILVER_DIR,
-        help=f"Input Parquet directory (default: {DEFAULT_SILVER_DIR})",
+        default=None,
+        help=f"Input Parquet directory (default: per-tier, e.g. {DEFAULT_SILVER_DIR})",
     )
     p.set_defaults(func=run)
 
@@ -62,9 +72,11 @@ def _upload_files(
 
 
 def run(args: argparse.Namespace) -> None:
-    """Upload silver Parquet to R2 and report the uploaded count."""
+    """Upload the chosen tier's Parquet to R2 and report the count."""
     client = _r2_client()
     bucket = os.environ["R2_BUCKET"]
-    count = _upload_files(client, args.input, bucket)
+    tier = getattr(args, "tier", "silver")
+    input_dir = args.input or _DEFAULT_INPUTS[tier]
+    count = _upload_files(client, input_dir, bucket, prefix=tier)
     logger.info("Uploaded %d Parquet files", count)
-    print(f"Uploaded {count} Parquet files to s3://{bucket}/silver/")
+    print(f"Uploaded {count} Parquet files to s3://{bucket}/{tier}/")
