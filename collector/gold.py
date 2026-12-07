@@ -234,3 +234,78 @@ def forward_curve_sql() -> str:
             ) AS min_fare_so_far
         FROM daily
     """
+
+
+def spike_warning_sql(
+    threshold_pct: float = 25.0,
+    min_current_fares: int = 5,
+    min_baseline_fares: int = 20,
+) -> str:
+    """Build the ``price_spike_warning`` table SQL (ADR-0007 deliverable 4).
+
+    Evaluates the latest search date only: each OUTBOUND cell's current
+    median vs the trailing-90-day baseline median of the same calendar
+    week-of-departure (baseline excludes the eval day so a spike cannot
+    dilute itself). ``flagged`` is TRUE above ``threshold_pct``, FALSE
+    below, and NULL when support is insufficient (fewer than
+    ``min_current_fares`` / ``min_baseline_fares``) or no baseline exists —
+    honest absence, never a false alert. ``gold_base`` must exist.
+    """
+    return f"""
+        WITH params AS (
+            SELECT
+                max(searched_at::DATE) AS eval_date,
+                max(searched_at::DATE) - INTERVAL 90 DAY AS window_start
+            FROM gold_base
+        ),
+        current_day AS (
+            SELECT
+                origin,
+                destination,
+                dep_date,
+                date_trunc('week', dep_date) AS dep_week,
+                count(*) AS n_fares,
+                QUANTILE_CONT(price, 0.5) AS current_median
+            FROM gold_base, params
+            WHERE direction = 'OUTBOUND'
+              AND searched_at::DATE = params.eval_date
+            GROUP BY 1, 2, 3, 4
+        ),
+        baseline AS (
+            SELECT
+                origin,
+                destination,
+                date_trunc('week', dep_date) AS dep_week,
+                count(*) AS n_fares,
+                QUANTILE_CONT(price, 0.5) AS baseline_median
+            FROM gold_base, params
+            WHERE direction = 'OUTBOUND'
+              AND searched_at::DATE >= params.window_start
+              AND searched_at::DATE < params.eval_date
+            GROUP BY 1, 2, 3
+        )
+        SELECT
+            c.origin,
+            c.destination,
+            c.dep_date,
+            c.current_median,
+            c.n_fares AS current_n_fares,
+            b.baseline_median,
+            b.n_fares AS baseline_n_fares,
+            ROUND(
+                (c.current_median - b.baseline_median)
+                / b.baseline_median * 100, 1
+            ) AS pct_vs_baseline,
+            CASE
+                WHEN b.baseline_median IS NULL THEN NULL
+                WHEN c.n_fares < {min_current_fares} THEN NULL
+                WHEN b.n_fares < {min_baseline_fares} THEN NULL
+                ELSE (c.current_median - b.baseline_median)
+                     / b.baseline_median * 100 >= {threshold_pct}
+            END AS flagged
+        FROM current_day c
+        LEFT JOIN baseline b
+            ON  c.origin = b.origin
+            AND c.destination = b.destination
+            AND c.dep_week = b.dep_week
+    """
