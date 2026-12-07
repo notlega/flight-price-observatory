@@ -1,0 +1,174 @@
+"""Route explorer: U-curve + forward curve for one route (gold-fed)."""
+
+import marimo
+
+__generated_with = "0.26.1"
+app = marimo.App(width="medium")
+
+
+@app.cell
+def _():
+    import sys
+    from datetime import date
+    from pathlib import Path
+
+    import marimo as mo
+    import plotly.graph_objects as go
+
+    try:
+        import dashboard.data as data
+
+        import_mode = "direct import"
+    except ImportError:  # marimo kernel: ensure repo root is importable
+        sys.path.insert(0, str(Path.cwd()))
+        import dashboard.data as data
+
+        import_mode = "bootstrapped via Path.cwd()"
+    return Path, data, date, go, import_mode, mo, sys
+
+
+@app.cell
+def _(data):
+    con = data.make_connection()
+    url = data.gold_url()
+    return con, url
+
+
+@app.cell
+def _(con, data, mo, url):
+    _pairs = data.list_routes(con, url)
+    _options = {f"{o} → {d}": (o, d) for o, d in _pairs}
+    route = mo.ui.dropdown(options=_options, label="Route")
+    return route, _pairs
+
+
+@app.cell
+def _(con, data, mo, route, url):
+    opts = {"fare_types": [], "families": [], "dep_min": None, "dep_max": None}
+    if route.value:
+        opts = data.route_options(con, url, *route.value)
+    fare_type = mo.ui.dropdown(
+        options=opts["fare_types"], label="Fare type",
+        value=opts["fare_types"][0] if opts["fare_types"] else None,
+    )
+    family = mo.ui.dropdown(
+        options=opts["families"], label="Run family",
+        value=opts["families"][0] if opts["families"] else None,
+    )
+    return family, fare_type, opts
+
+
+@app.cell
+def _(con, data, mo, route, url):
+    _dates = []
+    if route.value:
+        _dates = [str(x) for x in data.route_dep_dates(con, url, *route.value)]
+    dep_date = mo.ui.dropdown(
+        options=_dates, label="Departure date",
+        value=_dates[-1] if _dates else None,
+    )
+    return dep_date, _dates
+
+
+@app.cell
+def _(dep_date, family, fare_type, mo, route):
+    mo.vstack([
+        mo.hstack([route, fare_type, family, dep_date], justify="start"),
+    ])
+    return ()
+
+
+@app.cell
+def _(import_mode, mo, route):
+    hdr_o, hdr_d = route.value if route.value else ("—", "—")
+    mo.md(
+        f"# ✈️ Route explorer — {hdr_o} → {hdr_d}\n\n"
+        f"*seam import: {import_mode} · data: gold on R2 · "
+        "pick a route, then fare type / family / date*"
+    )
+    return ()
+
+
+@app.cell
+def _(con, data, date, dep_date, family, fare_type, go, mo, route, url):
+    curve_out = mo.md("*Select a route to see the when-to-book curve.*")
+    if route.value and family.value and fare_type.value and dep_date.value:
+        uc_o, uc_d = route.value
+        curve = data.lead_curve(con, url, uc_o, uc_d, family.value, fare_type.value)
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(
+            x=[r[0] * 7 for r in curve],
+            y=[float(r[3]) for r in curve],
+            mode="lines+markers",
+            name="median fare",
+            customdata=[(r[1], r[2]) for r in curve],
+            hovertemplate=(
+                "lead %{x}d — median S$%{y:.0f}"
+                "<br>(%{customdata[0]} fares, %{customdata[1]} runs)<extra></extra>"
+            ),
+        ))
+        fig.update_layout(
+            title="When to book — median fare by lead-time bucket (7-day bands)",
+            xaxis_title="Days before departure (bucket start)",
+            yaxis_title="Median fare (SGD)",
+            height=420,
+        )
+        curve_out = fig
+    curve_out
+    return (curve_out,)
+
+
+@app.cell
+def _(con, data, date, dep_date, go, mo, route, url):
+    forward_out = mo.md("*Select a route to see the fare path.*")
+    if route.value and dep_date.value:
+        fc_o, fc_d = route.value
+        _dep = date.fromisoformat(dep_date.value)
+        path = data.forward_curve(con, url, fc_o, fc_d, _dep)
+        fig2 = go.Figure()
+        fig2.add_trace(go.Scatter(
+            x=[r[0] for r in path],
+            y=[float(r[1]) for r in path],
+            mode="lines+markers", name="day min fare",
+            hovertemplate="%{x} — day min S$%{y:.0f}<extra></extra>",
+        ))
+        fig2.add_trace(go.Scatter(
+            x=[r[0] for r in path],
+            y=[float(r[2]) for r in path],
+            mode="lines", name="cheapest so far (floor)",
+            line={"dash": "dot"},
+            hovertemplate="%{x} — floor S$%{y:.0f}<extra></extra>",
+        ))
+        fig2.update_layout(
+            title=f"Forward curve — {fc_o}→{fc_d} departing {_dep}",
+            xaxis_title="Search date",
+            yaxis_title="Fare (SGD)",
+            height=420,
+        )
+        forward_out = fig2
+    forward_out
+    return (forward_out,)
+
+
+@app.cell
+def _(con, data, date, dep_date, mo, route, url):
+    kpis = mo.md("*KPIs appear once a route and date are selected.*")
+    if route.value and dep_date.value:
+        kpi_o, kpi_d = route.value
+        _dep = date.fromisoformat(dep_date.value)
+        _s = data.profile_summary(con, url, kpi_o, kpi_d, _dep)
+        if _s:
+            kpis = mo.hstack([
+                mo.stat(value=f"{_s['n_fares']:,}", label="fares (latest day)"),
+                mo.stat(value=f"S${_s['price_min']}", label="min fare"),
+                mo.stat(value=f"S${_s['price_median']}", label="median fare"),
+                mo.stat(value=f"S${_s['price_p75']}", label="p75 fare"),
+            ], justify="start")
+        else:
+            kpis = mo.md("*No profile data for this cell.*")
+    kpis
+    return (kpis,)
+
+
+if __name__ == "__main__":
+    app.run()
