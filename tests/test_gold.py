@@ -38,6 +38,7 @@ def _row(
     run_ts: str = "20260820_040000",
     itinerary_id: str = "A",
     dep_date: str = "2026-08-25",
+    searched: str = "2026-08-20 04:00:00",
 ) -> tuple:
     """Build one silver-shaped row with explicit defaults."""
     return (
@@ -46,7 +47,7 @@ def _row(
         dep_date,
         return_date,
         direction,
-        "2026-08-20 04:00:00",
+        searched,
         Decimal(price) if price is not None else None,
         price_present,
         currency,
@@ -167,3 +168,99 @@ def test_base_view_keeps_direction_split(silver_parquet: str) -> None:
     assert rows["A"] == "OUTBOUND"
     assert rows["E"] == "RETURN"
     assert rows["F"] == "ROUND_TRIP"
+
+
+# --- route_daily_profile (ADR-0007 deliverable 1) ---
+
+from datetime import date  # noqa: E402
+
+
+@pytest.fixture
+def profile_parquet(tmp_path: Path) -> str:
+    """Silver fixture with known values for exact profile assertions."""
+    path = tmp_path / "profile.parquet"
+    con = duckdb.connect()
+    con.execute(
+        """
+        CREATE TABLE t (
+            origin VARCHAR, destination VARCHAR, dep_date DATE,
+            return_date DATE, direction VARCHAR, searched_at TIMESTAMP,
+            price DECIMAL(12, 2), price_present BOOLEAN, currency VARCHAR,
+            duration_minutes INT, stops INT, airline VARCHAR,
+            booking_token VARCHAR, run_ts VARCHAR, lead_days INT,
+            itinerary_id VARCHAR
+        )
+        """
+    )
+    rows = [
+        # day 1 cell SIN->KUL 2026-08-25: two priced fares (100, 150) + noise
+        _row(),
+        _row(),  # duplicate (run_ts, itinerary_id) -> deduped
+        _row(price="50.00", currency="USD", itinerary_id="C"),  # offer, not fare
+        _row(price=None, price_present=False, itinerary_id="D"),  # offer, not fare
+        _row(price="150.00", run_ts="20260712_000000", itinerary_id="G"),
+        # RETURN + ROUND_TRIP directions must not enter the profile
+        _row(origin="KUL", destination="SIN", price="200.00",
+             direction="RETURN", itinerary_id="E"),
+        _row(price="300.00", direction="ROUND_TRIP", return_date="2026-08-30",
+             itinerary_id="F"),
+        # day 2: separate search_date -> separate profile row
+        _row(price="120.00", run_ts="20260821_040000", searched="2026-08-21 04:00:00",
+             itinerary_id="H"),
+    ]
+    con.executemany(
+        "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    con.execute(f"COPY t TO '{path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'zstd')")
+    con.close()
+    return path.as_posix()
+
+
+def _profile_rows(source: str, columns: str = "*") -> list[tuple]:
+    from collector.gold import base_view_sql, route_daily_profile_sql
+
+    con = duckdb.connect()
+    con.execute(base_view_sql(source))
+    return con.execute(
+        f"SELECT {columns} FROM ({route_daily_profile_sql(source)})"
+    ).fetchall()
+
+
+def test_route_daily_profile_exact_values(profile_parquet: str) -> None:
+    """Day-1 cell: exact offer/fare/run counts and percentiles from known fares."""
+    rows = _profile_rows(profile_parquet, columns="""origin, destination, dep_date,
+        search_date, n_offers, n_fares, n_runs, price_min, price_p25,
+        price_median, price_p75, price_max""")
+    day1 = [r for r in rows if r[3].isoformat() == "2026-08-20"]
+    assert day1 == [(
+        "SIN", "KUL",
+        date(2026, 8, 25),
+        date(2026, 8, 20),
+        5,   # offers: A + dupA + USD C + unpriced D + G
+        2,   # fares: A (100) + G (150)
+        2,   # runs: 20260820 + 20260712
+        Decimal("100.00"), Decimal("112.50"), Decimal("125.00"),
+        Decimal("137.50"), Decimal("150.00"),
+    )]
+
+
+def test_route_daily_profile_splits_by_search_date(profile_parquet: str) -> None:
+    """Day 2 is its own cell with its own stats."""
+    rows = _profile_rows(profile_parquet, columns="""origin, destination, dep_date,
+        search_date, n_fares, price_median""")
+    day2 = [r for r in rows if r[3].isoformat() == "2026-08-21"]
+    assert day2 == [(
+        "SIN", "KUL",
+        date(2026, 8, 25),
+        date(2026, 8, 21),
+        1, Decimal("120.00"),
+    )]
+
+
+def test_route_daily_profile_excludes_return_and_roundtrip(
+    profile_parquet: str,
+) -> None:
+    """Only OUTBOUND rows are profiled; no KUL->SIN or round-trip cells."""
+    rows = _profile_rows(profile_parquet, columns="origin, destination")
+    assert set(rows) == {("SIN", "KUL")}
