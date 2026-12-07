@@ -141,7 +141,7 @@ Missing days are permanent where noted: past booking-window dates are unsearchab
 | Testing         | pytest + ruff + basedpyright + coverage | 338 tests, 97% cov |
 | Storage         | Cloudflare R2     | S3-compatible, free 10 GB, pay after        |
 | Query           | DuckDB            | SQL over Parquet, no server                 |
-| Viz             | Streamlit + Plotly| (Future) interactive dashboard              |
+| Viz             | marimo + Plotly   | Interactive dashboard (`marimo run dashboard/views/`) |
 
 > **Note:** `fli` v0.9.0 has a parser bug ([#223](https://github.com/punitarani/fli/issues/223)) causing zero flights on routes with accented characters. Pinned to [PR #224 branch](https://github.com/punitarani/fli/pull/224). Monitor upstream for merge — switch back to PyPI release when available.
 
@@ -152,6 +152,7 @@ flight-price-observatory/
 +-- .github/
 |   +-- workflows/          # ci.yml (lint + test), collect.yml (scheduled collection)
 +-- cli/                    # CLI entry points (search, convert, transform, publish)
++-- dashboard/              # marimo views over the gold tier (data seam + views/)
 +-- collector/              # core package: providers, services, models
 |   +-- providers/          #   one dir per flight data source (BaseProvider)
 |   +-- services/           #   pipeline + rate limiter
@@ -179,6 +180,10 @@ Core collection logic. Provider-agnostic pipeline. New provider = new file under
 ### storage/
 
 `raw/` -- final JSONL output. `db/` -- SQLite search state (always kept; retries/`--continue` read it). `silver/` -- Parquet output of `cli transform`.
+
+### dashboard/
+
+Marimo views over the gold tier (read-only). `dashboard/data.py` is the pytest-covered query seam; `dashboard/views/` holds one notebook per view — currently the route explorer (lead-time curve, forward curve, KPIs) and the spike board (alerts vs 90-day baseline). Run `uv run marimo run dashboard/views/` and open http://localhost:2718. Add a view by adding a notebook file.
 
 ## Getting Started
 
@@ -231,6 +236,9 @@ uv run python -m cli transform --input storage/raw/search_20260817_040546.jsonl
 # R2_SECRET_ACCESS_KEY, R2_BUCKET)
 uv run python -m cli publish
 
+# Run the dashboard (marimo gallery: route explorer + spike board)
+uv run marimo run dashboard/views/
+
 # Run tests + lint
 uv run pytest
 uv run lint
@@ -278,7 +286,7 @@ uv run lint
 - [x] Bronze bundles in GitHub Releases (gzip) + R2 upload of silver Parquet ([@notlega](https://github.com/notlega))
 - [x] Bronze->silver Parquet transformation (DuckDB) ([@notlega](https://github.com/notlega))
 - [ ] DuckDB analytical queries ([@josephyqf](https://github.com/josephyqf))
-- [ ] Interactive dashboard ([@josephyqf](https://github.com/josephyqf))
+- [x] Interactive dashboard — marimo gallery (route explorer, spike board) ([@josephyqf](https://github.com/josephyqf))
 - [ ] Price forecasting ML models ([@josephyqf](https://github.com/josephyqf))
 - [ ] Additional providers ([@notlega](https://github.com/notlega))
 
