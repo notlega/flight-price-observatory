@@ -177,6 +177,15 @@ def test_list_routes_distinct_and_normalized(gold_root: str) -> None:
     assert set(routes) == {("SIN", "KUL"), ("SIN", "TPE")}
 
 
+def test_route_dep_dates_ordered(gold_root: str) -> None:
+    """Distinct departure dates for a route, ordered."""
+    from dashboard.data import route_dep_dates
+
+    con = duckdb.connect()
+    dates = route_dep_dates(con, gold_root, "SIN", "KUL")
+    assert dates == [date(2026, 12, 20), date(2026, 12, 25), date(2026, 12, 30)]
+
+
 def test_route_options(gold_root: str) -> None:
     """Fare types + families from lead table; dep range from profile."""
     from dashboard.data import route_options
