@@ -1,0 +1,116 @@
+"""Spike board: price alerts vs trailing 90-day baseline (gold-fed)."""
+
+import marimo
+
+__generated_with = "0.26.1"
+app = marimo.App(width="medium")
+
+
+@app.cell
+def _():
+    import sys
+    from pathlib import Path
+
+    import marimo as mo
+    import plotly.graph_objects as go
+
+    try:
+        import dashboard.data as data
+
+        import_mode = "direct import"
+    except ImportError:  # marimo kernel: ensure repo root is importable
+        sys.path.insert(0, str(Path.cwd()))
+        import dashboard.data as data
+
+        import_mode = "bootstrapped via Path.cwd()"
+    return Path, data, go, import_mode, mo, sys
+
+
+@app.cell
+def _(data):
+    con = data.make_connection()
+    url = data.gold_url()
+    return con, url
+
+
+@app.cell
+def _(mo):
+    flagged_only = mo.ui.switch(label="Flagged only", value=True)
+    min_pct = mo.ui.slider(
+        start=0, stop=200, step=5, value=25, label="Min % vs baseline",
+    )
+    return flagged_only, min_pct
+
+
+@app.cell
+def _(flagged_only, min_pct, mo):
+    mo.hstack([flagged_only, min_pct], justify="start")
+    return ()
+
+
+@app.cell
+def _(import_mode, mo):
+    mo.md(
+        "# 🚨 Spike board\n\n"
+        f"*seam import: {import_mode} · current median vs trailing-90-day "
+        "same-week baseline · `flagged` is NULL (not false) when support is thin*"
+    )
+    return ()
+
+
+@app.cell
+def _(con, data, flagged_only, min_pct, url):
+    alerts = data.spike_alerts(
+        con, url,
+        flagged_only=bool(flagged_only.value),
+        min_pct=min_pct.value,
+    )
+    return (alerts,)
+
+
+@app.cell
+def _(alerts, mo):
+    _rows = [
+        {
+            "route": f"{r[0]} → {r[1]}",
+            "dep_date": str(r[2]),
+            "current_median": float(r[3]),
+            "baseline_median": float(r[5]) if r[5] is not None else None,
+            "pct_vs_baseline": r[7],
+            "current_n_fares": r[4],
+            "flagged": r[8],
+        }
+        for r in alerts
+    ]
+    mo.ui.table(_rows, selection=None)
+    return ()
+
+
+@app.cell
+def _(alerts, go, mo):
+    bar_out = mo.md("*No alerts to chart.*")
+    _top = [r for r in alerts if r[7] is not None][:10]
+    if _top:
+        fig = go.Figure(go.Bar(
+            x=[f"{r[1]} {r[2]}" for r in _top],
+            y=[float(r[7]) for r in _top],
+            marker_color=["crimson" if r[8] else "gray" for r in _top],
+            hovertemplate=(
+                "%{x}<br>current S$%{customdata[0]:.0f} vs baseline "
+                "S$%{customdata[1]:.0f} (+%{y}%)<extra></extra>"
+            ),
+            customdata=[(float(r[3]), float(r[5])) for r in _top],
+        ))
+        fig.update_layout(
+            title="Top 10 cells by % above baseline",
+            xaxis_title="Route + departure",
+            yaxis_title="% vs baseline",
+            height=380,
+        )
+        bar_out = fig
+    bar_out
+    return (bar_out,)
+
+
+if __name__ == "__main__":
+    app.run()
