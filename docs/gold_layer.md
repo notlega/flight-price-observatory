@@ -47,6 +47,10 @@ Built by `lead_time_curve_sql()` in `collector/gold.py`. One row per `(origin, d
 5. Money stays `DECIMAL`; round to 2dp at output, never float.
 6. Respect known gaps — see [Known Data Gaps](index.md#known-data-gaps). No 0818/0826/0831 data, ever.
 
+### Deliverable 3 — `forward_curve` (implemented 2026-12-07)
+
+Built by `forward_curve_sql()` in `collector/gold.py`. One row per `(origin, destination, dep_date, search_date)` with the day's `price_min`, the running `min_fare_so_far` (cheapest-ever as of that date — the purchase-now signal), and `n_fares` support. OUTBOUND only (matches all gold tables; RETURN legs are a trivial extension). Consumers derive slope/buy-now as `price_min / min_fare_so_far - 1`. Real-data check: 186,432 rows; SIN→PEK on 2026-12-06 sits +316% above its floor (S$1,240 vs S$298) — the signal fires.
+
 ## Deliverables (proposed gold tables, DuckDB)
 
 Store under `gold/` in same R2 bucket, zstd, partitioned `origin=X/destination=Y/`.
