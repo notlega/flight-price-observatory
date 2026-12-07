@@ -19,6 +19,10 @@ Base view implemented (`collector/gold.py`, ADR-0007) with contract tests. Measu
 - Currency: base view filters `currency = 'SGD'` (~4.6K foreign-currency rows leaked past the request).
 - Dataset at design time: 66.5M rows, 145 runs (2026-07-11 → 2026-12-05), 18 destinations.
 
+### Deliverable 1 — `route_daily_profile` (implemented 2026-12-07)
+
+Built by `route_daily_profile_sql()` in `collector/gold.py`. One row per `(origin, destination, dep_date, search_date)` over OUTBOUND offers — the "7-day trailing window" from the original spec is a consumer-side roll over this daily table (see ADR-0007: percentiles are non-additive, so daily granularity is the stored artifact). `n_offers` counts all OUTBOUND offers from silver (any currency, priced or not); `n_fares`/price stats are priced-SGD-only; `n_runs` = distinct contributing runs. Real-data check: 186,788 cells, 111 search dates, 98.8% of cells carry ≥20 fares.
+
 ## Data contract (Silver v2, read-only)
 
 - Location: R2 bucket `flights`, prefix `silver/<RUN_TS>/origin=<IATA>/destination=<IATA>/*.parquet` (zstd). ~55 runs, ~740 MB, ~23.6M rows.
