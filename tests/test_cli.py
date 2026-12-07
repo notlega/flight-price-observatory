@@ -159,7 +159,8 @@ def test_main_dispatch_routes_to_publish_run(monkeypatch):
     mainmod.main()
     assert fake.called
     args = fake.call_args.args[0]
-    assert args.input == "storage/silver"
+    assert args.input is None  # resolved per-tier inside run()
+    assert args.tier == "silver"
 
 
 def test_transform_run_writes_partitioned_parquet(monkeypatch, tmp_path, capsys):
@@ -207,12 +208,37 @@ def test_publish_uploads_parquet_tree(monkeypatch, tmp_path, capsys):
 
     monkeypatch.setattr(publish_mod, "_r2_client", lambda: FakeClient())
     monkeypatch.setenv("R2_BUCKET", "bucket")
-    publish_mod.run(argparse.Namespace(input=str(tmp_path)))
+    publish_mod.run(argparse.Namespace(input=str(tmp_path), tier="silver"))
     assert len(uploaded) == 2
     assert uploaded[0][1] == "bucket"
     assert uploaded[0][2] == "silver/a.parquet"
     assert uploaded[1][2] == "silver/sub/b.parquet"
     assert "Uploaded 2 Parquet files" in capsys.readouterr().out
+
+
+def test_publish_gold_tier_uploads_to_gold_prefix(monkeypatch, tmp_path, capsys):
+    import cli.publish as publish_mod
+
+    (tmp_path / "route_daily_profile").mkdir()
+    (tmp_path / "route_daily_profile" / "a.parquet").write_text("x")
+
+    uploaded: list[tuple[str, str, str]] = []
+
+    class FakeClient:
+        def upload_file(self, path, bucket, key):
+            uploaded.append((path, bucket, key))
+
+    monkeypatch.setattr(publish_mod, "_r2_client", lambda: FakeClient())
+    monkeypatch.setenv("R2_BUCKET", "bucket")
+    assert publish_mod._DEFAULT_INPUTS["gold"] == "storage/gold"
+    publish_mod.run(
+        argparse.Namespace(input=str(tmp_path), tier="gold")
+    )
+    assert uploaded == [
+        (str(tmp_path / "route_daily_profile" / "a.parquet"), "bucket",
+         "gold/route_daily_profile/a.parquet"),
+    ]
+    assert "s3://bucket/gold/" in capsys.readouterr().out
 
 
 def test_publish_missing_env_exits(monkeypatch):
