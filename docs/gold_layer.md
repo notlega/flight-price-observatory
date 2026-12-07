@@ -25,6 +25,10 @@ Built by `route_daily_profile_sql()` in `collector/gold.py`. One row per `(origi
 
 Side tables (implemented 2026-12-07): `airline_share` (2.82M rows) and `stops_distribution` (504K rows) via `_share_sql()` — full per-cell distributions, not just top-3 (counts are additive; top-k derives at query time per ADR-0007). Shares are 4dp doubles; `airline` may be NULL for priced fares (~15% of a cell) — presentation concern, not data loss.
 
+### Deliverable 2 — `lead_time_curve` (implemented 2026-12-07)
+
+Built by `lead_time_curve_sql()` in `collector/gold.py`. One row per `(origin, destination, family, fare_type, lead_bucket)` where `family` derives from each run's measured coverage (`max(lead_days)` per `run_ts`: >90 → full, >60 → w90, >30 → w60, else w30 — data-derived, not schedule-hardcoded) and `lead_bucket = lead_days // 7`. Median + `n_fares`/`n_runs` support. Real-data check: 3,506 curve rows (57 full / 32 w30 / 32 w60 / 24 w90 runs); SIN→KUL full-family one-way shows the textbook U-curve — median S$394 at 4–8 weeks lead vs S$473 at 0–6 days and S$537 at 266+ days.
+
 ## Data contract (Silver v2, read-only)
 
 - Location: R2 bucket `flights`, prefix `silver/<RUN_TS>/origin=<IATA>/destination=<IATA>/*.parquet` (zstd). ~55 runs, ~740 MB, ~23.6M rows.
