@@ -121,3 +121,46 @@ def route_daily_profile_sql(silver_glob: str) -> str:
             AND o.dep_date = s.dep_date
             AND o.search_date = s.search_date
     """
+
+
+def _share_sql(dimension: str) -> str:
+    """Build a per-cell composition table over one dimension (airline/stops).
+
+    Counts are additive (ADR-0007: store full distributions, derive top-k at
+    query time). Shares are per-(origin, destination, dep_date, search_date).
+    ``gold_base`` must already exist on the connection.
+    """
+    return f"""
+        WITH per_value AS (
+            SELECT
+                origin,
+                destination,
+                dep_date,
+                searched_at::DATE AS search_date,
+                {dimension},
+                count(*) AS n_flights
+            FROM gold_base
+            WHERE direction = 'OUTBOUND'
+            GROUP BY 1, 2, 3, 4, 5
+        )
+        SELECT
+            *,
+            ROUND(
+                n_flights::DOUBLE
+                / SUM(n_flights) OVER (
+                    PARTITION BY origin, destination, dep_date, search_date
+                ),
+                4
+            ) AS share
+        FROM per_value
+    """
+
+
+def airline_share_sql() -> str:
+    """Build the ``airline_share`` table SQL (ADR-0007 deliverable 1)."""
+    return _share_sql("airline")
+
+
+def stops_distribution_sql() -> str:
+    """Build the ``stops_distribution`` table SQL (ADR-0007 deliverable 1)."""
+    return _share_sql("stops")

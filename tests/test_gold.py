@@ -39,6 +39,8 @@ def _row(
     itinerary_id: str = "A",
     dep_date: str = "2026-08-25",
     searched: str = "2026-08-20 04:00:00",
+    airline: str = "SQ",
+    stops: int = 0,
 ) -> tuple:
     """Build one silver-shaped row with explicit defaults."""
     return (
@@ -52,8 +54,8 @@ def _row(
         price_present,
         currency,
         300,
-        0,
-        "SQ",
+        stops,
+        airline,
         "tok",
         run_ts,
         5,
@@ -264,3 +266,104 @@ def test_route_daily_profile_excludes_return_and_roundtrip(
     """Only OUTBOUND rows are profiled; no KUL->SIN or round-trip cells."""
     rows = _profile_rows(profile_parquet, columns="origin, destination")
     assert set(rows) == {("SIN", "KUL")}
+
+
+# --- airline_share + stops_distribution (ADR-0007 deliverable 1, side tables) ---
+
+
+@pytest.fixture
+def share_parquet(tmp_path: Path) -> str:
+    """Fixture with mixed airlines and stop counts for share assertions."""
+    path = tmp_path / "share.parquet"
+    con = duckdb.connect()
+    con.execute(
+        """
+        CREATE TABLE t (
+            origin VARCHAR, destination VARCHAR, dep_date DATE,
+            return_date DATE, direction VARCHAR, searched_at TIMESTAMP,
+            price DECIMAL(12, 2), price_present BOOLEAN, currency VARCHAR,
+            duration_minutes INT, stops INT, airline VARCHAR,
+            booking_token VARCHAR, run_ts VARCHAR, lead_days INT,
+            itinerary_id VARCHAR
+        )
+        """
+    )
+    rows = [
+        # day-1 cell SIN->KUL: 4 priced fares - SQ x3 (stops 0,0,1), AK x1 (stops 1)
+        _row(itinerary_id="A"),
+        _row(price="150.00", run_ts="20260712_000000", itinerary_id="G"),
+        _row(price="120.00", airline="SQ", stops=1, itinerary_id="J"),
+        _row(price="180.00", airline="AK", stops=1, itinerary_id="K"),
+        # day-2 cell: single AK fare with 2 stops
+        _row(price="120.00", airline="AK", stops=2,
+             run_ts="20260821_040000", searched="2026-08-21 04:00:00",
+             itinerary_id="H"),
+        # excluded directions with their own airlines - must not appear
+        _row(origin="KUL", destination="SIN", price="200.00",
+             direction="RETURN", airline="XX", itinerary_id="E"),
+        _row(price="300.00", direction="ROUND_TRIP", return_date="2026-08-30",
+             airline="YY", stops=9, itinerary_id="F"),
+    ]
+    con.executemany(
+        "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    con.execute(f"COPY t TO '{path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'zstd')")
+    con.close()
+    return path.as_posix()
+
+
+def _side_rows(source: str, builder: str, columns: str) -> list[tuple]:
+    from collector.gold import airline_share_sql, base_view_sql, stops_distribution_sql
+
+    builders = {
+        "airline_share_sql": airline_share_sql,
+        "stops_distribution_sql": stops_distribution_sql,
+    }
+    con = duckdb.connect()
+    con.execute(base_view_sql(source))
+    sql = builders[builder]()
+    return con.execute(f"SELECT {columns} FROM ({sql})").fetchall()
+
+
+def test_airline_share_counts_and_shares(share_parquet: str) -> None:
+    """Day-1: SQ 3/4 = 0.75, AK 1/4 = 0.25, OUTBOUND fares only."""
+    rows = _side_rows(share_parquet, "airline_share_sql",
+                      "search_date, airline, n_flights, share")
+    day1 = sorted(r for r in rows if r[0].isoformat() == "2026-08-20")
+    assert day1 == [
+        (date(2026, 8, 20), "AK", 1, 0.25),
+        (date(2026, 8, 20), "SQ", 3, 0.75),
+    ]
+
+
+def test_airline_share_single_airline_day(share_parquet: str) -> None:
+    """Day-2: one AK fare -> share 1.0."""
+    rows = _side_rows(share_parquet, "airline_share_sql",
+                      "search_date, airline, n_flights, share")
+    day2 = [r for r in rows if r[0].isoformat() == "2026-08-21"]
+    assert day2 == [(date(2026, 8, 21), "AK", 1, 1.0)]
+
+
+def test_stops_distribution(share_parquet: str) -> None:
+    """Day-1: stops 0 and 1 at 0.5 each; day-2: stops 2 at 1.0."""
+    rows = _side_rows(share_parquet, "stops_distribution_sql",
+                      "search_date, stops, n_flights, share")
+    day1 = sorted(r for r in rows if r[0].isoformat() == "2026-08-20")
+    assert day1 == [
+        (date(2026, 8, 20), 0, 2, 0.5),
+        (date(2026, 8, 20), 1, 2, 0.5),
+    ]
+    day2 = [r for r in rows if r[0].isoformat() == "2026-08-21"]
+    assert day2 == [(date(2026, 8, 21), 2, 1, 1.0)]
+
+
+def test_side_tables_excluded_directions(share_parquet: str) -> None:
+    """RETURN/ROUND_TRIP rows never leak into either side table."""
+    checks = {
+        "airline_share_sql": ("airline", {"XX", "YY"}),
+        "stops_distribution_sql": ("stops", {9}),
+    }
+    for builder, (dim, forbidden) in checks.items():
+        values = {r[0] for r in _side_rows(share_parquet, builder, dim)}
+        assert not values & forbidden
