@@ -1,0 +1,187 @@
+"""Query seam for the dashboard: SQL functions over gold Parquet (ADR-0007).
+
+Every function takes a ``con`` (DuckDB connection) and ``gold_url`` (glob to
+the gold tables) so tests run against local fixtures while production reads
+R2 via httpfs. No R2 URL is ever hardcoded inside SQL.
+"""
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, cast
+
+from collector.airports import AIRPORT_NAME_TO_IATA
+
+_DEFAULT_ENV = Path(__file__).resolve().parent.parent / ".env"
+_REQUIRED = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
+
+# Airport display names missing from the transform's map (silver-side fix
+# pending — see PR flags). Kept here so the dashboard shows one route, not two.
+_EXTRA_NAME_TO_IATA = {"Taiwan Taoyuan International Airport": "TPE"}
+
+LeadCurveRow = tuple[int, int, int, Decimal]
+ForwardRow = tuple[date, Decimal, Decimal, int]
+SpikeRow = tuple[
+    str, str, date, Decimal, int,
+    Decimal | None, int | None, float | None, bool | None,
+]
+
+
+def _sql_literal(value: str) -> str:
+    """Escape a value for safe interpolation into a SQL string literal."""
+    return value.replace("'", "''")
+
+
+def _load_env(env_path: Path) -> dict[str, str]:
+    """Parse .env-style KEY=VALUE lines."""
+    env: dict[str, str] = {}
+    if env_path.exists():
+        for line in env_path.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, _, value = line.partition("=")
+                env[key.strip()] = value.strip()
+    return env
+
+
+def make_connection(env_path: Path = _DEFAULT_ENV) -> Any:
+    """Open a DuckDB connection with the R2 secret registered from .env."""
+    import duckdb
+
+    env = _load_env(env_path)
+    missing = [k for k in _REQUIRED if not env.get(k)]
+    if missing:
+        raise SystemExit(f"error: missing .env keys: {', '.join(missing)}")
+
+    con = duckdb.connect()
+    con.execute(f"""
+        CREATE SECRET r2 (
+            TYPE S3,
+            KEY_ID '{env["R2_ACCESS_KEY_ID"]}',
+            SECRET '{env["R2_SECRET_ACCESS_KEY"]}',
+            ENDPOINT '{env["R2_ACCOUNT_ID"]}.r2.cloudflarestorage.com',
+            URL_STYLE 'path',
+            REGION 'auto'
+        )
+    """)
+    return con
+
+
+def gold_url(env_path: Path = _DEFAULT_ENV) -> str:
+    """Default gold glob URL from .env (s3://<bucket>/gold)."""
+    return f"s3://{_load_env(env_path)['R2_BUCKET']}/gold"
+
+
+def _norm_airport(code: str) -> str:
+    """Airport display name -> IATA when known (TPE quirk on live data)."""
+    return _EXTRA_NAME_TO_IATA.get(code, AIRPORT_NAME_TO_IATA.get(code, code))
+
+
+def list_routes(con: Any, gold_url: str) -> list[tuple[str, str]]:
+    """Distinct (origin, destination) routes, name variants normalized to IATA."""
+    rows = con.execute(
+        f"SELECT DISTINCT origin, destination FROM read_parquet("
+        f"'{_sql_literal(gold_url)}/route_daily_profile/**/*.parquet')"
+    ).fetchall()
+    return sorted({(_norm_airport(o), _norm_airport(d)) for o, d in rows})
+
+
+def route_options(
+    con: Any, gold_url: str, origin: str, destination: str,
+) -> dict[str, Any]:
+    """Selectors for one route: fare types, families, dep-date range."""
+    o, d = _sql_literal(origin), _sql_literal(destination)
+    fare = con.execute(f"""
+        SELECT DISTINCT fare_type FROM read_parquet(
+            '{_sql_literal(gold_url)}/lead_time_curve/**/*.parquet')
+        WHERE origin = '{o}' AND destination = '{d}'
+        ORDER BY 1
+    """).fetchall()
+    fam = con.execute(f"""
+        SELECT DISTINCT family FROM read_parquet(
+            '{_sql_literal(gold_url)}/lead_time_curve/**/*.parquet')
+        WHERE origin = '{o}' AND destination = '{d}'
+        ORDER BY 1
+    """).fetchall()
+    dep = con.execute(f"""
+        SELECT min(dep_date), max(dep_date) FROM read_parquet(
+            '{_sql_literal(gold_url)}/route_daily_profile/**/*.parquet')
+        WHERE origin = '{o}' AND destination = '{d}'
+    """).fetchone()
+    return {
+        "fare_types": [r[0] for r in fare],
+        "families": [r[0] for r in fam],
+        "dep_min": dep[0],
+        "dep_max": dep[1],
+    }
+
+
+def lead_curve(
+    con: Any, gold_url: str, origin: str, destination: str,
+    family: str, fare_type: str,
+) -> list[LeadCurveRow]:
+    """Median fare by lead bucket for one route/family/fare_type, ordered."""
+    rows = con.execute(f"""
+        SELECT lead_bucket, n_fares, n_runs, price_median
+        FROM read_parquet('{_sql_literal(gold_url)}/lead_time_curve/**/*.parquet')
+        WHERE origin = '{_sql_literal(origin)}'
+          AND destination = '{_sql_literal(destination)}'
+          AND family = '{_sql_literal(family)}'
+          AND fare_type = '{_sql_literal(fare_type)}'
+        ORDER BY lead_bucket
+    """).fetchall()
+    return cast(list[LeadCurveRow], [tuple(r) for r in rows])
+
+
+def forward_curve(
+    con: Any, gold_url: str, origin: str, destination: str, dep_date: Any,
+) -> list[ForwardRow]:
+    """Daily min fare + running floor for one route-date, ordered by day."""
+    rows = con.execute(f"""
+        SELECT search_date, price_min, min_fare_so_far, n_fares
+        FROM read_parquet('{_sql_literal(gold_url)}/forward_curve/**/*.parquet')
+        WHERE origin = '{_sql_literal(origin)}'
+          AND destination = '{_sql_literal(destination)}'
+          AND dep_date = DATE '{dep_date.isoformat()}'
+        ORDER BY search_date
+    """).fetchall()
+    return cast(list[ForwardRow], [tuple(r) for r in rows])
+
+
+def profile_summary(
+    con: Any, gold_url: str, origin: str, destination: str, dep_date: Any,
+) -> dict[str, Any]:
+    """Latest-search-day KPIs for one route-date cell."""
+    row = con.execute(f"""
+        SELECT search_date, n_offers, n_fares, n_runs,
+               price_min, price_p25, price_median, price_p75, price_max
+        FROM read_parquet('{_sql_literal(gold_url)}/route_daily_profile/**/*.parquet')
+        WHERE origin = '{_sql_literal(origin)}'
+          AND destination = '{_sql_literal(destination)}'
+          AND dep_date = DATE '{dep_date.isoformat()}'
+        ORDER BY search_date DESC LIMIT 1
+    """).fetchone()
+    keys = ("search_date", "n_offers", "n_fares", "n_runs",
+            "price_min", "price_p25", "price_median", "price_p75", "price_max")
+    if row is None:
+        return {}
+    return cast("dict[str, Any]", dict(zip(keys, row, strict=True)))
+
+
+def spike_alerts(
+    con: Any, gold_url: str, flagged_only: bool = False, min_pct: float | None = None,
+) -> list[SpikeRow]:
+    """Spike alert rows, hottest first; optional flag/pct filters."""
+    where = ["1=1"]
+    if flagged_only:
+        where.append("flagged IS TRUE")
+    if min_pct is not None:
+        where.append(f"pct_vs_baseline >= {float(min_pct)}")
+    rows = con.execute(f"""
+        SELECT origin, destination, dep_date, current_median, current_n_fares,
+               baseline_median, baseline_n_fares, pct_vs_baseline, flagged
+        FROM read_parquet('{_sql_literal(gold_url)}/price_spike_warning/**/*.parquet')
+        WHERE {' AND '.join(where)}
+        ORDER BY pct_vs_baseline DESC NULLS LAST
+    """).fetchall()
+    return cast(list[SpikeRow], [tuple(r) for r in rows])
