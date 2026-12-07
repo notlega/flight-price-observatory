@@ -1,0 +1,169 @@
+"""Tests for collector/gold.py — gold base view over silver Parquet."""
+
+from decimal import Decimal
+from pathlib import Path
+
+import duckdb
+import pytest
+
+_VIEW_COLUMNS = (
+    "origin",
+    "destination",
+    "dep_date",
+    "return_date",
+    "direction",
+    "fare_type",
+    "searched_at",
+    "price",
+    "currency",
+    "duration_minutes",
+    "stops",
+    "airline",
+    "booking_token",
+    "run_ts",
+    "lead_days",
+    "itinerary_id",
+    "era",
+)
+
+
+def _row(
+    origin: str = "SIN",
+    destination: str = "KUL",
+    price: str | None = "100.00",
+    price_present: bool = True,
+    currency: str = "SGD",
+    direction: str = "OUTBOUND",
+    return_date: str | None = None,
+    run_ts: str = "20260820_040000",
+    itinerary_id: str = "A",
+    dep_date: str = "2026-08-25",
+) -> tuple:
+    """Build one silver-shaped row with explicit defaults."""
+    return (
+        origin,
+        destination,
+        dep_date,
+        return_date,
+        direction,
+        "2026-08-20 04:00:00",
+        Decimal(price) if price is not None else None,
+        price_present,
+        currency,
+        300,
+        0,
+        "SQ",
+        "tok",
+        run_ts,
+        5,
+        itinerary_id,
+    )
+
+
+@pytest.fixture
+def silver_parquet(tmp_path: Path) -> str:
+    """Write a small silver-shaped Parquet file covering every golden rule."""
+    path = tmp_path / "silver.parquet"
+    con = duckdb.connect()
+    con.execute(
+        """
+        CREATE TABLE t (
+            origin VARCHAR, destination VARCHAR, dep_date DATE,
+            return_date DATE, direction VARCHAR, searched_at TIMESTAMP,
+            price DECIMAL(12, 2), price_present BOOLEAN, currency VARCHAR,
+            duration_minutes INT, stops INT, airline VARCHAR,
+            booking_token VARCHAR, run_ts VARCHAR, lead_days INT,
+            itinerary_id VARCHAR
+        )
+        """
+    )
+    rows = [
+        # kept: priced SGD outbound one-way
+        _row(),
+        # exact (run_ts, itinerary_id) duplicate of row 1 → dedup guard drops
+        _row(),
+        # excluded: non-SGD currency
+        _row(price="50.00", currency="USD", itinerary_id="C"),
+        # excluded: unpriced offer
+        _row(price=None, price_present=False, itinerary_id="D"),
+        # kept: RETURN direction (X→SIN)
+        _row(origin="KUL", destination="SIN", price="200.00",
+             direction="RETURN", itinerary_id="E"),
+        # kept: ROUND_TRIP direction with return_date → fare_type round_trip
+        _row(price="300.00", direction="ROUND_TRIP", return_date="2026-08-30",
+             itinerary_id="F"),
+        # kept: backfill era (run_ts before scheduled start)
+        _row(price="150.00", run_ts="20260712_000000", itinerary_id="G"),
+    ]
+    con.executemany(
+        "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    con.execute(f"COPY t TO '{path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'zstd')")
+    con.close()
+    return path.as_posix()
+
+
+def _base_rows(source: str, columns: str = "*") -> list[tuple]:
+    """Create the base view over a source glob and return its rows."""
+    from collector.gold import base_view_sql
+
+    con = duckdb.connect()
+    con.execute(base_view_sql(source))
+    return con.execute(f"SELECT {columns} FROM gold_base").fetchall()
+
+
+def test_base_view_columns(silver_parquet: str) -> None:
+    """View exposes exactly the base-view contract columns (no flight_type)."""
+    from collector.gold import base_view_sql
+
+    con = duckdb.connect()
+    con.execute(base_view_sql(silver_parquet))
+    cols = [r[0] for r in con.execute("DESCRIBE gold_base").fetchall()]
+    assert tuple(cols) == _VIEW_COLUMNS
+
+
+def test_base_view_excludes_unpriced(silver_parquet: str) -> None:
+    """price_present=false rows never reach gold; every kept row has a price."""
+    rows = _base_rows(silver_parquet, "price")
+    assert rows and all(r[0] is not None for r in rows)
+    assert len(rows) == 4  # 7 planted - USD row - unpriced row - dedup of A
+
+
+def test_base_view_filters_currency(silver_parquet: str) -> None:
+    """Only SGD fares survive the currency filter."""
+    rows = _base_rows(silver_parquet, "currency")
+    assert rows and all(r[0] == "SGD" for r in rows)
+
+
+def test_base_view_dedups_run_itinerary(silver_parquet: str) -> None:
+    """(run_ts, itinerary_id) is unique in the view — guard against dupes."""
+    rows = _base_rows(silver_parquet, "run_ts, itinerary_id")
+    pairs = [(r[0], r[1]) for r in rows]
+    assert len(pairs) == len(set(pairs))
+
+
+def test_base_view_derives_fare_type(silver_parquet: str) -> None:
+    """fare_type comes from return_date, never flight_type."""
+    rows = dict(_base_rows(silver_parquet, "itinerary_id, fare_type"))
+    assert rows == {
+        "A": "one_way",
+        "E": "one_way",
+        "F": "round_trip",
+        "G": "one_way",
+    }
+
+
+def test_base_view_era_flag(silver_parquet: str) -> None:
+    """Era is backfill before the scheduled start, scheduled after."""
+    rows = dict(_base_rows(silver_parquet, "itinerary_id, era"))
+    assert rows["G"] == "backfill"
+    assert rows["A"] == "scheduled"
+
+
+def test_base_view_keeps_direction_split(silver_parquet: str) -> None:
+    """OUTBOUND and RETURN rows both survive; directions stay intact."""
+    rows = dict(_base_rows(silver_parquet, "itinerary_id, direction"))
+    assert rows["A"] == "OUTBOUND"
+    assert rows["E"] == "RETURN"
+    assert rows["F"] == "ROUND_TRIP"
