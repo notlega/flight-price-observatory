@@ -8,6 +8,7 @@ which is NULL for the whole backfill era).
 Lives outside the CLI so the SQL can be shared with operational scripts.
 """
 
+from collections.abc import Callable
 
 SCHEDULED_ERA_START = "20260818"
 
@@ -309,3 +310,18 @@ def spike_warning_sql(
             AND c.destination = b.destination
             AND c.dep_week = b.dep_week
     """
+
+
+GOLD_TABLES: dict[str, Callable[[str], str]] = {
+    "route_daily_profile": route_daily_profile_sql,
+    "airline_share": lambda _glob: airline_share_sql(),
+    "stops_distribution": lambda _glob: stops_distribution_sql(),
+    "lead_time_curve": lead_time_curve_sql,
+    "forward_curve": lambda _glob: forward_curve_sql(),
+    "price_spike_warning": lambda _glob: spike_warning_sql(),
+}
+"""All gold tables (ADR-0007): name → SQL builder taking the silver glob.
+
+Builders that aggregate only over ``gold_base`` ignore the glob; the uniform
+signature keeps the CLI build loop simple.
+"""

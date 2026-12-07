@@ -245,7 +245,7 @@ def test_main_dispatch_routes_to_gold_run(monkeypatch):
     assert args.output == "gold_out"
 
 
-def test_gold_run_creates_base_view_and_counts(monkeypatch, tmp_path, capsys):
+def test_gold_run_prints_table_counts(monkeypatch, tmp_path, capsys):
     import cli.gold as gold_mod
 
     executed: list[str] = []
@@ -264,9 +264,47 @@ def test_gold_run_creates_base_view_and_counts(monkeypatch, tmp_path, capsys):
             pass
 
     monkeypatch.setattr("duckdb.connect", lambda *a, **k: FakeDuckDB())
+    monkeypatch.setattr(gold_mod, "materialize_partition_cols", lambda d: None)
     out = tmp_path / "gold"
     gold_mod.run(argparse.Namespace(input="silver_dir", output=str(out)))
     assert any("CREATE OR REPLACE VIEW gold_base" in e for e in executed)
     assert any("read_parquet('silver_dir/**/*.parquet')" in e for e in executed)
-    assert "42" in capsys.readouterr().out
-    assert out.exists()
+    captured = capsys.readouterr().out
+    assert "42" in captured
+    assert str(out) in captured
+
+
+def test_gold_run_builds_all_gold_tables(monkeypatch, tmp_path, capsys):
+    import cli.gold as gold_mod
+
+    executed: list[str] = []
+
+    class FakeDuckDB:
+        def execute(self, sql: str):
+            executed.append(sql)
+
+            class Result:
+                def fetchone(self):
+                    return (7,)
+
+            return Result()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("duckdb.connect", lambda *a, **k: FakeDuckDB())
+    monkeypatch.setattr(gold_mod, "materialize_partition_cols", lambda d: None)
+    gold_mod.run(argparse.Namespace(input="silver_dir", output="out"))
+    copy_sqls = [e for e in executed if e.lstrip().startswith("COPY")]
+    assert len(copy_sqls) == 6  # profile + 2 side + lead + forward + spike
+    for table in (
+        "route_daily_profile",
+        "airline_share",
+        "stops_distribution",
+        "lead_time_curve",
+        "forward_curve",
+        "price_spike_warning",
+    ):
+        assert any(table in e for e in copy_sqls)
+    assert all("PARTITION_BY (origin, destination)" in e for e in copy_sqls)
+    assert all("COMPRESSION 'zstd'" in e for e in copy_sqls)
