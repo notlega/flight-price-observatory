@@ -9,6 +9,16 @@ Owner: **[@josephyqf](https://github.com/josephyqf)** (consumes Silver, never wr
 
 Bronze + Silver are owned by the pipeline. Gold sits on top of Silver only.
 
+## Status (2026-12-07)
+
+Base view implemented (`collector/gold.py`, ADR-0007) with contract tests. Measured corrections to the rules below:
+
+- Null fares are **20.4%** (not ~10%): uniform across lead buckets (19–21%), but trending up monthly (Aug 16.8% → Dec 27.1%) — pipeline-side watch item.
+- Within-run dedup by `itinerary_id` is a **measured no-op** (`distinct (run_ts, itinerary_id) == row count`); kept as a contract guard only. Real repetition is cross-run by `booking_token` (~1.9× per fare) — expected, not deduped.
+- Fare-type split uses `return_date IS NULL` — `flight_type` is NULL for 6.6M backfill rows.
+- Currency: base view filters `currency = 'SGD'` (~4.6K foreign-currency rows leaked past the request).
+- Dataset at design time: 66.5M rows, 145 runs (2026-07-11 → 2026-12-05), 18 destinations.
+
 ## Data contract (Silver v2, read-only)
 
 - Location: R2 bucket `flights`, prefix `silver/<RUN_TS>/origin=<IATA>/destination=<IATA>/*.parquet` (zstd). ~55 runs, ~740 MB, ~23.6M rows.
