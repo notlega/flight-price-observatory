@@ -41,6 +41,7 @@ def _row(
     searched: str = "2026-08-20 04:00:00",
     airline: str = "SQ",
     stops: int = 0,
+    lead_days: int = 5,
 ) -> tuple:
     """Build one silver-shaped row with explicit defaults."""
     return (
@@ -58,7 +59,7 @@ def _row(
         airline,
         "tok",
         run_ts,
-        5,
+        lead_days,
         itinerary_id,
     )
 
@@ -367,3 +368,103 @@ def test_side_tables_excluded_directions(share_parquet: str) -> None:
     for builder, (dim, forbidden) in checks.items():
         values = {r[0] for r in _side_rows(share_parquet, builder, dim)}
         assert not values & forbidden
+
+
+# --- lead_time_curve (ADR-0007 deliverable 2) ---
+
+
+@pytest.fixture
+def lead_parquet(tmp_path: Path) -> str:
+    """Fixture with four runs of distinct coverage families and prices."""
+    path = tmp_path / "lead.parquet"
+    con = duckdb.connect()
+    con.execute(
+        """
+        CREATE TABLE t (
+            origin VARCHAR, destination VARCHAR, dep_date DATE,
+            return_date DATE, direction VARCHAR, searched_at TIMESTAMP,
+            price DECIMAL(12, 2), price_present BOOLEAN, currency VARCHAR,
+            duration_minutes INT, stops INT, airline VARCHAR,
+            booking_token VARCHAR, run_ts VARCHAR, lead_days INT,
+            itinerary_id VARCHAR
+        )
+        """
+    )
+    rows = [
+        # R1 'full' (max lead 150): buckets 0, 1 (two fares), 21
+        _row(price="100.00", run_ts="20260901_040000", lead_days=3, itinerary_id="A"),
+        _row(price="200.00", run_ts="20260901_040000", lead_days=10, itinerary_id="B"),
+        _row(price="250.00", run_ts="20260901_040000", lead_days=13, itinerary_id="B2"),
+        _row(price="300.00", run_ts="20260901_040000", lead_days=150, itinerary_id="C"),
+        # R1 round-trip fare, same lead band as B/B2 but split by fare_type
+        _row(price="350.00", run_ts="20260901_040000", lead_days=10,
+             direction="ROUND_TRIP", return_date="2026-09-11", itinerary_id="B3"),
+        # R2 'w90' (max lead 80)
+        _row(price="400.00", run_ts="20260902_040000", lead_days=3, itinerary_id="D"),
+        _row(price="410.00", run_ts="20260902_040000", lead_days=80, itinerary_id="D2"),
+        # R3 'w60' (max lead 40)
+        _row(price="500.00", run_ts="20260903_040000", lead_days=40, itinerary_id="E"),
+        # R4 'w30' (max lead 3)
+        _row(price="600.00", run_ts="20260904_040000", lead_days=3, itinerary_id="F"),
+    ]
+    con.executemany(
+        "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    con.execute(f"COPY t TO '{path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'zstd')")
+    con.close()
+    return path.as_posix()
+
+
+def _lead_rows(source: str, columns: str = "*") -> list[tuple]:
+    from collector.gold import base_view_sql, lead_time_curve_sql
+
+    con = duckdb.connect()
+    con.execute(base_view_sql(source))
+    return con.execute(
+        f"SELECT {columns} FROM ({lead_time_curve_sql(source)})"
+    ).fetchall()
+
+
+def test_lead_curve_families_derived_from_coverage(lead_parquet: str) -> None:
+    """Each run lands in its coverage family; bucket-0 medians never pool."""
+    rows = _lead_rows(
+        lead_parquet, columns="family, fare_type, lead_bucket, price_median"
+    )
+    by_key = {(r[0], r[1], r[2]): r[3] for r in rows}
+    assert by_key[("full", "one_way", 0)] == Decimal("100.00")
+    assert by_key[("w90", "one_way", 0)] == Decimal("400.00")
+    assert by_key[("w60", "one_way", 5)] == Decimal("500.00")
+    assert by_key[("w30", "one_way", 0)] == Decimal("600.00")
+
+
+def test_lead_curve_buckets_split_by_search_date_band(lead_parquet: str) -> None:
+    """lead 3 -> bucket 0; leads 10+13 -> bucket 1 median 225; lead 150 -> bucket 21."""
+    rows = _lead_rows(
+        lead_parquet, columns="family, fare_type, lead_bucket, price_median"
+    )
+    by_key = {(r[0], r[1], r[2]): r[3] for r in rows}
+    assert by_key[("full", "one_way", 1)] == Decimal("225.00")
+    assert by_key[("full", "one_way", 21)] == Decimal("300.00")
+
+
+def test_lead_curve_splits_fare_type(lead_parquet: str) -> None:
+    """Round-trip fare sits in its own row: full/round_trip/bucket 1 -> 350."""
+    rows = _lead_rows(
+        lead_parquet, columns="family, fare_type, lead_bucket, price_median"
+    )
+    assert rows and ("full", "round_trip", 1) in {
+        (r[0], r[1], r[2]) for r in rows
+    }
+    by_key = {(r[0], r[1], r[2]): r[3] for r in rows}
+    assert by_key[("full", "round_trip", 1)] == Decimal("350.00")
+
+
+def test_lead_curve_support_counts(lead_parquet: str) -> None:
+    """n_fares and n_runs reflect contributing data per curve point."""
+    rows = _lead_rows(
+        lead_parquet, columns="family, fare_type, lead_bucket, n_fares, n_runs"
+    )
+    by_key = {(r[0], r[1], r[2]): (r[3], r[4]) for r in rows}
+    assert by_key[("full", "one_way", 1)] == (2, 1)
+    assert by_key[("full", "one_way", 0)] == (1, 1)
