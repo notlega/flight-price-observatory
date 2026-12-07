@@ -53,6 +53,11 @@ unfixable = []
 # Allow unused variables when underscore-prefixed.
 dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 
+[lint.per-file-ignores]
+# marimo notebooks: cross-cell variable wiring reads as undefined (F821),
+# bare display expressions are the output idiom (B018), hover templates run long.
+"dashboard/views/*.py" = ["F821", "B018", "E501"]
+
 [format]
 # Like Black, use double quotes for strings.
 quote-style = "double"

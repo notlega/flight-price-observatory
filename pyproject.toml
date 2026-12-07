@@ -56,6 +56,6 @@ pythonVersion = "3.14"
 typeCheckingMode = "strict"
 useLibraryCodeForTypes = true
 include = ["."]
-exclude = ["htmlcov", "storage", ".venv", "tests", "stubs", "scripts"]
+exclude = ["htmlcov", "storage", ".venv", "tests", "stubs", "scripts", "dashboard/views"]
 stubPath = "stubs"
 
