@@ -352,6 +352,8 @@ pip-selfcheck.json
 # Raw collected data
 storage/raw/
 storage/db/
+storage/silver/
+storage/silver_r2/
 storage/proxy_cache.json
 
 # One-time scripts (do NOT commit)
