@@ -164,3 +164,40 @@ def airline_share_sql() -> str:
 def stops_distribution_sql() -> str:
     """Build the ``stops_distribution`` table SQL (ADR-0007 deliverable 1)."""
     return _share_sql("stops")
+
+
+def lead_time_curve_sql(silver_glob: str) -> str:
+    """Build the ``lead_time_curve`` table SQL (ADR-0007 deliverable 2).
+
+    Median fare by 7-day lead bucket per route, run family, and fare type —
+    the "when to book" curve. Families are derived from each run's measured
+    coverage (max lead), never pooled across coverage classes (ADR-0007
+    rule 3). ``gold_base`` must already exist on the connection; the glob
+    re-reads silver for per-run coverage.
+    """
+    return f"""
+        WITH run_family AS (
+            SELECT
+                run_ts,
+                CASE
+                    WHEN max(lead_days) > 90 THEN 'full'
+                    WHEN max(lead_days) > 60 THEN 'w90'
+                    WHEN max(lead_days) > 30 THEN 'w60'
+                    ELSE 'w30'
+                END AS family
+            FROM read_parquet('{_sql_literal(silver_glob)}')
+            GROUP BY run_ts
+        )
+        SELECT
+            origin,
+            destination,
+            family,
+            fare_type,
+            lead_days // 7 AS lead_bucket,
+            count(*) AS n_fares,
+            count(DISTINCT run_ts) AS n_runs,
+            ROUND(QUANTILE_CONT(price, 0.5), 2)::DECIMAL(12, 2) AS price_median
+        FROM gold_base
+        JOIN run_family USING (run_ts)
+        GROUP BY 1, 2, 3, 4, 5
+    """
