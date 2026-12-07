@@ -1,0 +1,278 @@
+"""Tests for dashboard/data.py — query seam over gold Parquet."""
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import duckdb
+import pytest
+
+_PROFILE_COLS = (
+    "origin VARCHAR, destination VARCHAR, dep_date DATE, search_date DATE, "
+    "n_offers BIGINT, n_fares BIGINT, n_runs BIGINT, price_min DECIMAL(12,2), "
+    "price_p25 DECIMAL(12,2), price_median DECIMAL(12,2), "
+    "price_p75 DECIMAL(12,2), price_max DECIMAL(12,2)"
+)
+
+
+def _write_table(
+    tmp_path: Path, table: str, columns_sql: str, rows: list[tuple],
+) -> Path:
+    """Write one gold-shaped table under tmp_path/<table>/ (gold root layout)."""
+    table_dir = tmp_path / table
+    table_dir.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect()
+    con.execute(f"CREATE TABLE t ({columns_sql})")
+    if rows:
+        marks = ", ".join("?" * len(rows[0]))
+        con.executemany(f"INSERT INTO t VALUES ({marks})", rows)
+    con.execute(
+        f"COPY t TO '{(table_dir / 'data.parquet').as_posix()}' "
+        "(FORMAT PARQUET, COMPRESSION 'zstd')"
+    )
+    con.close()
+    return tmp_path
+
+
+def _profile_row(
+    origin: str, destination: str, *, price_median: str = "597.00",
+    dep_date: date | None = None, search_date: date | None = None,
+) -> tuple:
+    """One route_daily_profile row with realistic defaults."""
+    return (
+        origin,
+        destination,
+        dep_date or date(2026, 12, 25),
+        search_date or date(2026, 12, 6),
+        105,
+        75,
+        1,
+        Decimal("114.00"),
+        Decimal("300.00"),
+        Decimal(price_median),
+        Decimal("900.00"),
+        Decimal("4300.00"),
+    )
+
+
+_LEAD_COLS = (
+    "origin VARCHAR, destination VARCHAR, family VARCHAR, fare_type VARCHAR, "
+    "lead_bucket INTEGER, n_fares BIGINT, n_runs BIGINT, price_median DECIMAL(12,2)"
+)
+
+_FORWARD_COLS = (
+    "origin VARCHAR, destination VARCHAR, dep_date DATE, search_date DATE, "
+    "price_min DECIMAL(12,2), min_fare_so_far DECIMAL(12,2), n_fares BIGINT"
+)
+
+
+def _forward_row(
+    origin: str, destination: str, dep: date, search: date,
+    price_min: str, floor: str, n_fares: int,
+) -> tuple:
+    """One forward_curve row."""
+    return (origin, destination, dep, search,
+            Decimal(price_min), Decimal(floor), n_fares)
+
+
+def _lead_row(
+    origin: str, destination: str, family: str, fare_type: str,
+    lead_bucket: int, n_fares: int, n_runs: int, price_median: str,
+) -> tuple:
+    """One lead_time_curve row."""
+    return (origin, destination, family, fare_type, lead_bucket,
+            n_fares, n_runs, Decimal(price_median))
+
+
+@pytest.fixture
+def gold_root(tmp_path: Path) -> str:
+    """Gold root: profile (TPE quirk) + lead_time_curve for selector tests."""
+    _write_table(
+        tmp_path,
+        "route_daily_profile",
+        _PROFILE_COLS,
+        [
+            _profile_row("SIN", "KUL"),
+            _profile_row("SIN", "KUL", dep_date=date(2026, 12, 20)),
+            _profile_row("SIN", "KUL", dep_date=date(2026, 12, 30)),
+            _profile_row("SIN", "KUL", search_date=date(2026, 12, 5)),
+            _profile_row("SIN", "TPE", price_median="582.50"),
+            _profile_row("SIN", "Taiwan Taoyuan International Airport"),
+        ],
+    )
+    _write_table(
+        tmp_path,
+        "forward_curve",
+        _FORWARD_COLS,
+        [
+            _forward_row("SIN", "KUL", date(2026, 12, 25), date(2026, 12, 4),
+                         "150.00", "150.00", 2),
+            _forward_row("SIN", "KUL", date(2026, 12, 25), date(2026, 12, 5),
+                         "120.00", "120.00", 3),
+            _forward_row("SIN", "KUL", date(2026, 12, 25), date(2026, 12, 6),
+                         "180.00", "120.00", 1),
+            _forward_row("SIN", "TPE", date(2026, 12, 25), date(2026, 12, 6),
+                         "500.00", "500.00", 9),
+        ],
+    )
+    _write_table(
+        tmp_path,
+        "price_spike_warning",
+        _SPIKE_COLS,
+        [
+            _spike_row("PEK", "2026-12-06", "2149.00", "760.00", 182.8, True),
+            _spike_row("KUL", "2026-12-06", "1163.00", "444.00", 161.9, True),
+            _spike_row("TPE", "2026-12-08", "1424.00", "582.50", 144.5, True),
+            _spike_row("HND", "2026-12-10", "600.00", "590.00", 1.7, False),
+        ],
+    )
+    _write_table(
+        tmp_path,
+        "lead_time_curve",
+        _LEAD_COLS,
+        [
+            _lead_row("SIN", "KUL", "full", "one_way", 0, 28593, 56, "473.00"),
+            _lead_row("SIN", "KUL", "full", "one_way", 4, 35084, 56, "394.00"),
+            _lead_row("SIN", "KUL", "full", "one_way", 38, 30719, 55, "537.00"),
+            _lead_row("SIN", "KUL", "full", "round_trip", 0, 500, 20, "800.00"),
+            _lead_row("SIN", "KUL", "w30", "one_way", 0, 5000, 30, "450.00"),
+            _lead_row("SIN", "TPE", "full", "one_way", 0, 10, 5, "999.00"),
+        ],
+    )
+    return tmp_path.as_posix()
+
+
+def test_make_connection_registers_r2_secret(tmp_path: Path) -> None:
+    """make_connection parses .env and registers the R2 secret offline."""
+    from dashboard.data import make_connection
+
+    env = tmp_path / ".env"
+    env.write_text(
+        "R2_ACCOUNT_ID=acc123\n"
+        "R2_ACCESS_KEY_ID=key123\n"
+        "R2_SECRET_ACCESS_KEY=sec123\n"
+        "R2_BUCKET=flights\n"
+    )
+    con = make_connection(env)
+    secrets = con.execute("SELECT name, type FROM duckdb_secrets()").fetchall()
+    assert ("r2", "s3") in secrets
+
+
+def test_make_connection_missing_env_raises(tmp_path: Path) -> None:
+    """Absent .env or missing R2 keys -> SystemExit with the key names."""
+    from dashboard.data import make_connection
+
+    env = tmp_path / ".env"
+    env.write_text("R2_BUCKET=flights\n")
+    with pytest.raises(SystemExit, match="R2_ACCOUNT_ID"):
+        make_connection(env)
+
+
+def test_list_routes_distinct_and_normalized(gold_root: str) -> None:
+    """Distinct routes; name variants collapse to IATA (TPE quirk)."""
+    from dashboard.data import list_routes
+
+    con = duckdb.connect()
+    routes = list_routes(con, gold_root)
+    assert set(routes) == {("SIN", "KUL"), ("SIN", "TPE")}
+
+
+def test_route_options(gold_root: str) -> None:
+    """Fare types + families from lead table; dep range from profile."""
+    from dashboard.data import route_options
+
+    con = duckdb.connect()
+    opts = route_options(con, gold_root, "SIN", "KUL")
+    assert opts == {
+        "fare_types": ["one_way", "round_trip"],
+        "families": ["full", "w30"],
+        "dep_min": date(2026, 12, 20),
+        "dep_max": date(2026, 12, 30),
+    }
+
+
+def test_lead_curve_ordered_buckets(gold_root: str) -> None:
+    """Curve rows for one (family, fare_type), ordered by bucket."""
+    from dashboard.data import lead_curve
+
+    con = duckdb.connect()
+    curve = lead_curve(con, gold_root, "SIN", "KUL", "full", "one_way")
+    assert curve == [
+        (0, 28593, 56, Decimal("473.00")),
+        (4, 35084, 56, Decimal("394.00")),
+        (38, 30719, 55, Decimal("537.00")),
+    ]
+    assert curve == sorted(curve, key=lambda r: r[0])
+
+
+def test_forward_curve_path(gold_root: str) -> None:
+    """Fare path ordered by day; running floor survives the day-3 rise."""
+    from dashboard.data import forward_curve
+
+    con = duckdb.connect()
+    path = forward_curve(con, gold_root, "SIN", "KUL", date(2026, 12, 25))
+    assert path == [
+        (date(2026, 12, 4), Decimal("150.00"), Decimal("150.00"), 2),
+        (date(2026, 12, 5), Decimal("120.00"), Decimal("120.00"), 3),
+        (date(2026, 12, 6), Decimal("180.00"), Decimal("120.00"), 1),
+    ]
+
+
+def test_profile_summary_latest_day(gold_root: str) -> None:
+    """KPIs come from the newest search day for the cell."""
+    from dashboard.data import profile_summary
+
+    con = duckdb.connect()
+    s = profile_summary(con, gold_root, "SIN", "KUL", date(2026, 12, 25))
+    assert s == {
+        "search_date": date(2026, 12, 6),
+        "n_offers": 105, "n_fares": 75, "n_runs": 1,
+        "price_min": Decimal("114.00"), "price_p25": Decimal("300.00"),
+        "price_median": Decimal("597.00"), "price_p75": Decimal("900.00"),
+        "price_max": Decimal("4300.00"),
+    }
+
+
+# --- spike_alerts (ADR-0007 deliverable 4 view data) ---
+
+_SPIKE_COLS = (
+    "origin VARCHAR, destination VARCHAR, dep_date DATE, current_median DECIMAL(12,2), "
+    "current_n_fares BIGINT, baseline_median DECIMAL(12,2), baseline_n_fares BIGINT, "
+    "pct_vs_baseline DOUBLE, flagged BOOLEAN"
+)
+
+
+def _spike_row(
+    destination: str, dep: str, current: str, baseline: str,
+    pct: float, flagged: bool,
+) -> tuple:
+    """One price_spike_warning row (origin always SIN)."""
+    return ("SIN", destination, date.fromisoformat(dep), Decimal(current),
+            30, Decimal(baseline), 32508, pct, flagged)
+
+
+def test_spike_alerts_flagged_only(gold_root: str) -> None:
+    """Flagged rows only, hottest first."""
+    from dashboard.data import spike_alerts
+
+    con = duckdb.connect()
+    alerts = spike_alerts(con, gold_root, flagged_only=True)
+    assert [r[1] for r in alerts] == ["PEK", "KUL", "TPE"]  # pct DESC
+    assert all(r[8] is True for r in alerts)
+
+
+def test_spike_alerts_min_pct(gold_root: str) -> None:
+    """min_pct filters regardless of flag toggle."""
+    from dashboard.data import spike_alerts
+
+    con = duckdb.connect()
+    alerts = spike_alerts(con, gold_root, flagged_only=False, min_pct=150.0)
+    assert [r[1] for r in alerts] == ["PEK", "KUL"]
+
+
+def test_spike_alerts_all_when_unfiltered(gold_root: str) -> None:
+    """No filters -> every alert row, stable ones included."""
+    from dashboard.data import spike_alerts
+
+    con = duckdb.connect()
+    assert len(spike_alerts(con, gold_root)) == 4
