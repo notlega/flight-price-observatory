@@ -228,3 +228,45 @@ def test_publish_missing_env_exits(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         publish_mod._r2_client()
     assert exc.value.code != 0
+
+
+def test_main_dispatch_routes_to_gold_run(monkeypatch):
+    fake = MagicMock()
+    monkeypatch.setattr("cli.gold.run", fake)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["obs", "gold", "--input", "silver", "--output", "gold_out"],
+    )
+    mainmod.main()
+    assert fake.called
+    args = fake.call_args.args[0]
+    assert args.input == "silver"
+    assert args.output == "gold_out"
+
+
+def test_gold_run_creates_base_view_and_counts(monkeypatch, tmp_path, capsys):
+    import cli.gold as gold_mod
+
+    executed: list[str] = []
+
+    class FakeDuckDB:
+        def execute(self, sql: str):
+            executed.append(sql)
+
+            class Result:
+                def fetchone(self):
+                    return (42,)
+
+            return Result()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("duckdb.connect", lambda *a, **k: FakeDuckDB())
+    out = tmp_path / "gold"
+    gold_mod.run(argparse.Namespace(input="silver_dir", output=str(out)))
+    assert any("CREATE OR REPLACE VIEW gold_base" in e for e in executed)
+    assert any("read_parquet('silver_dir/**/*.parquet')" in e for e in executed)
+    assert "42" in capsys.readouterr().out
+    assert out.exists()
