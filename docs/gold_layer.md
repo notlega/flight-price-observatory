@@ -72,6 +72,10 @@ Per `(route, dep_date)`: series of `min fare` over `searched_at` ascending → c
 ### 4. `price_spike_warning`
 Per `(route, dep_date)`: current median vs trailing-90-day rolling median (same week-of-departure); flag when > +X% (start X=25). Surface as alert table; suppress during festive known peaks initially.
 
+### Deliverable 4 — `price_spike_warning` (implemented 2026-12-07)
+
+Built by `spike_warning_sql()` in `collector/gold.py`. Evaluates the latest search date only: current median per OUTBOUND cell vs trailing-90-day baseline median of the same calendar week-of-departure (baseline excludes the eval day). Defaults: flag above +25%, `min_current_fares` 5, `min_baseline_fares` 20 — `flagged` is NULL (never FALSE) when unsupported or baseline-free. Real-data check (eval 2026-12-06, a w30 run): 422 cells, 123 flagged; top: SIN→PEK +183%, SIN→KUL +162%, TPE +145%. Known quirk: recent TPE-route rows carry unmapped airport names (`Taiwan Taoyuan International Airport` instead of `TPE`) — silver-side transform mapping gap, not gold's.
+
 ## Suggested first query (sanity)
 
 ```sql
