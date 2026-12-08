@@ -271,6 +271,24 @@ def test_main_dispatch_routes_to_gold_run(monkeypatch):
     assert args.output == "gold_out"
 
 
+def test_main_dispatch_routes_to_forecast_run(monkeypatch):
+    fake = MagicMock()
+    monkeypatch.setattr("cli.forecast.run", fake)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["obs", "forecast", "--predict", "--origin", "SIN",
+         "--destination", "KUL", "--dep-date", "2027-01-06"],
+    )
+    mainmod.main()
+    assert fake.called
+    args = fake.call_args.args[0]
+    assert args.predict is True
+    assert args.origin == "SIN"
+    assert args.destination == "KUL"
+    assert args.dep_date == "2027-01-06"
+
+
 def test_gold_run_prints_table_counts(monkeypatch, tmp_path, capsys):
     import cli.gold as gold_mod
 
