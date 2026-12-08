@@ -27,6 +27,7 @@ def main() -> None:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     from cli.convert import configure_parser as configure_convert
+    from cli.forecast import configure_parser as configure_forecast
     from cli.publish import configure_parser as configure_publish
     from cli.search import configure_parser as configure_search
     from cli.transform import configure_parser as configure_transform
@@ -35,6 +36,7 @@ def main() -> None:
     configure_convert(subparsers)
     configure_transform(subparsers)
     configure_publish(subparsers)
+    configure_forecast(subparsers)
 
     args = parser.parse_args()
     _configure_logging(args.verbose)
