@@ -203,4 +203,5 @@ def build_drop_dataset(
         keep.append(True)
         ys.append(1 if fmin < price * (1 - drop_threshold) else 0)
     snaps["y_drop"] = ys
+    snaps["horizon"] = 0  # dummy: B predicts at t, not t+h; kept for matrix parity
     return snaps[keep]
