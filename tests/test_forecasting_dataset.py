@@ -106,7 +106,11 @@ def test_snapshots_shape_and_features(gold_root: str) -> None:
 
 
 def test_level_labels_tolerance(gold_root: str) -> None:
-    """A labels: exact hit, near hit within ±3d, miss beyond 3d dropped."""
+    """A labels (min-fare): exact hit, near hit within ±3d, miss dropped.
+
+    Forward rows KUL-25: 12-01=150, 12-04=120, 12-08=130, 12-11=140.
+    The snapshot's own row is excluded as a label candidate.
+    """
     from forecasting.dataset import build_level_dataset
 
     con = duckdb.connect()
@@ -114,14 +118,19 @@ def test_level_labels_tolerance(gold_root: str) -> None:
     kul3 = ds[(ds["dep_date"] == date(2026, 12, 25)) & (ds["horizon"] == 3)]
     by3 = kul3.set_index("search_date")["y_level"]
 
-    assert by3[date(2026, 12, 4)] == Decimal("280.00")  # target 12-07: exact hit
-    assert by3[date(2026, 12, 8)] == Decimal("310.00")  # target 12-11: exact hit
+    # t=12-04 h=3 -> target 12-07: nearest non-self 12-08 (1d) -> 130
+    assert by3[date(2026, 12, 4)] == 130.0
+    # t=12-08 h=3 -> target 12-11: exact hit -> 140
+    assert by3[date(2026, 12, 8)] == 140.0
 
     kul10 = ds[(ds["dep_date"] == date(2026, 12, 25)) & (ds["horizon"] == 10)]
     by10 = kul10.set_index("search_date")["y_level"]
-    assert by10[date(2026, 12, 4)] == Decimal("320.00")  # target 12-14: exact hit
-    # t=12-08 h=10 -> target 12-18: nearest 12-14 = 4d > 3 -> dropped
+    # t=12-04 h=10 -> target 12-14: nearest 12-11 (3d) -> 140
+    assert by10[date(2026, 12, 4)] == 140.0
+    # t=12-08 h=10 -> target 12-18: nearest 12-11 (7d) > 3 -> dropped
     assert date(2026, 12, 8) not in by10
+    # t=12-11 h=3 -> target 12-14: nearest non-self 12-08 (6d) > 3 -> dropped
+    assert date(2026, 12, 11) not in by3
 
 
 def test_level_dataset_long_format_and_drops(gold_root: str) -> None:
@@ -136,21 +145,23 @@ def test_level_dataset_long_format_and_drops(gold_root: str) -> None:
 
 
 def test_drop_labels_maturity(gold_root: str) -> None:
-    """B labels: matured only; floor drop vs not; immatured routes absent."""
+    """B labels: post-t min < current price, matured curves only.
+
+    KUL-short (dep 12-06, matured): 12-01=200, 12-04=180, 12-06=150.
+      t=12-01: post-t min 150 < 200 -> y=1
+      t=12-04: post-t min 150 < 180 -> y=1
+      t=12-06: no post-t rows -> dropped (unknowable), not y=0
+    """
     from forecasting.dataset import build_drop_dataset
 
     con = duckdb.connect()
     ds = build_drop_dataset(con, gold_root, drop_threshold=0.0)
-    # KUL dep 12-25: dep > data end and min lead 14 > 7 -> immatured, absent
+    # KUL dep 12-25: immatured -> absent
     assert (ds["dep_date"] == date(2026, 12, 25)).sum() == 0
-    # KUL-short dep 12-06: matured (dep <= data end 12-06). Snapshots:
-    #   t=12-01: price 200, floor_final 150 -> dropped (150 < 200) -> y=1
-    #   t=12-04: price 180, floor_final 150 -> y=1
-    #   t=12-06: price 150 == floor -> y=0
     d6 = ds[ds["dep_date"] == date(2026, 12, 6)].set_index("search_date")["y_drop"]
     assert d6[date(2026, 12, 1)] == 1
     assert d6[date(2026, 12, 4)] == 1
-    assert d6[date(2026, 12, 6)] == 0
+    assert date(2026, 12, 6) not in d6  # no post-t observations -> unknowable
     # BKK: immatured -> absent
     assert (ds["destination"] == "BKK").sum() == 0
 
@@ -162,7 +173,7 @@ def test_drop_threshold_respected(gold_root: str) -> None:
     con = duckdb.connect()
     ds = build_drop_dataset(con, gold_root, drop_threshold=0.5)
     d6 = ds[ds["dep_date"] == date(2026, 12, 6)].set_index("search_date")["y_drop"]
-    # floor 150 from 200 = 25% drop < 50% -> y=0 everywhere
+    # t=12-01: 150 < 200*0.5=100? no -> 0; t=12-04: 150 < 180*0.5=90? no -> 0
     assert (d6 == 0).all()
 
 

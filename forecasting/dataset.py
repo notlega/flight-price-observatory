@@ -97,34 +97,40 @@ def load_snapshots(
         "price_min", "min_fare_so_far", "n_fares", "pct_above_floor",
         "slope_7d", "days_since_floor", "n_offers", "price_p25", "price_p75",
     ]
-    return pd.DataFrame(rows, columns=cols)
+    snaps = pd.DataFrame(rows, columns=cols)
+    for col in ("price_min", "min_fare_so_far", "pct_above_floor",
+                "price_p25", "price_p75"):
+        snaps[col] = snaps[col].astype(float)
+    return snaps
 
 
 def _level_labels(
     con: Any, gold_url: str, snaps: pd.DataFrame, horizons: list[int],
 ) -> tuple[pd.DataFrame, int]:
-    """Attach y_level per (snapshot, horizon) via nearest-profile within ±3d."""
-    prof_rows = con.execute(f"""
-        SELECT origin, destination, dep_date, search_date, price_median
-        FROM read_parquet('{_sql_literal(gold_url)}/route_daily_profile/**/*.parquet')
-        ORDER BY destination, dep_date, search_date
-    """).fetchall()
+    """Attach y_level per (snapshot, horizon): min fare nearest t+h (±3d).
+
+    Candidates come from the same curve's OTHER rows (the snapshot's own row
+    is excluded — labelling with today's price would just copy the naive
+    baseline into the target).
+    """
+    by_key: dict[tuple[str, str, date], list[tuple[date, float]]] = {}
+    for rec in snaps.to_dict("records"):
+        by_key.setdefault(
+            (rec["origin"], rec["destination"], rec["dep_date"]), [],
+        ).append((rec["search_date"], float(rec["price_min"])))
 
     rows: list[dict[str, Any]] = []
     dropped = 0
-    prof_by_key: dict[tuple[str, str, date], list[tuple[date, Any]]] = {}
-    for o, d, dep, s, med in prof_rows:
-        prof_by_key.setdefault((o, d, dep), []).append((s, med))
-
     for rec in snaps.to_dict("records"):
+        t = rec["search_date"]
         key = (rec["origin"], rec["destination"], rec["dep_date"])
-        candidates = prof_by_key.get(key, [])
+        candidates = [(d, p) for d, p in by_key[key] if d != t]
         for h in horizons:
-            target = rec["search_date"] + pd.Timedelta(days=h)
+            target = t + pd.Timedelta(days=h)
             within = [
-                (abs((d - target).days), d, m)
-                for d, m in candidates
-                if abs((d - target).days) <= TOLERANCE_DAYS and m is not None
+                (abs((d - target).days), d, p)
+                for d, p in candidates
+                if abs((d - target).days) <= TOLERANCE_DAYS
             ]
             if not within:
                 dropped += 1
@@ -148,22 +154,34 @@ def build_level_dataset(
 def build_drop_dataset(
     con: Any, gold_url: str, drop_threshold: float = 0.0,
 ) -> pd.DataFrame:
-    """Head-B dataset: will the final floor fall below the price at t?"""
-    snaps = load_snapshots(con, gold_url)
+    """Head-B dataset: does a price lower than today's appear after t?
+
+    Label = min(price_min over the curve's LATER searches) < price_min(t) —
+    literally "waiting would have paid off". Rows without later observations
+    are unknowable and dropped (counted upstream via dataset size). Curves
+    count only when matured (dep passed or searched to near-departure).
+    """
+    snaps = load_snapshots(con, gold_url).sort_values(
+        ["origin", "destination", "dep_date", "search_date"],
+    ).reset_index(drop=True)
+    grp = snaps.groupby(["origin", "destination", "dep_date"], sort=False)
+    snaps["future_min"] = grp["price_min"].transform(
+        lambda s: s.iloc[::-1].cummin().iloc[::-1].shift(-1)
+    )
+
     floors = con.execute(f"""
         SELECT origin, destination, dep_date,
-               min(min_fare_so_far) AS floor_final,
                min(dep_date - search_date) AS min_lead,
                max(search_date) AS last_search
         FROM read_parquet('{_sql_literal(gold_url)}/forward_curve/**/*.parquet')
         GROUP BY 1, 2, 3
     """).fetchall()
-    data_end = max(r[5] for r in floors)  # r[5] = last_search per curve
+    data_end = max(r[4] for r in floors)  # r[4] = last_search per curve
 
-    matured_floor: dict[tuple[str, str, date], float] = {}
-    for o, d, dep, floor_final, min_lead, _last_search in floors:
+    matured: set[tuple[str, str, date]] = set()
+    for o, d, dep, min_lead, _last in floors:
         if dep <= data_end or min_lead <= MATURITY_MIN_LEAD:
-            matured_floor[(o, d, dep)] = float(floor_final)
+            matured.add((o, d, dep))
 
     snaps = snaps.copy()
     keys = cast(
@@ -173,13 +191,16 @@ def build_drop_dataset(
         )),
     )
     prices = [float(p) for p in snaps["price_min"].tolist()]
-    snaps["y_drop"] = [
-        1 if (
-            k in matured_floor
-            and matured_floor[k] < price * (1 - drop_threshold)
-        )
-        else 0
-        for k, price in zip(keys, prices, strict=True)
-    ]
-    keep = [k in matured_floor for k in keys]
+    fmins = [None if pd.isna(f) else float(f) for f in snaps["future_min"].tolist()]
+
+    ys: list[int] = []
+    keep: list[bool] = []
+    for k, price, fmin in zip(keys, prices, fmins, strict=True):
+        if k not in matured or fmin is None:
+            keep.append(False)
+            ys.append(0)
+            continue
+        keep.append(True)
+        ys.append(1 if fmin < price * (1 - drop_threshold) else 0)
+    snaps["y_drop"] = ys
     return snaps[keep]
