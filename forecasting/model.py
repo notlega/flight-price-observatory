@@ -10,6 +10,7 @@ from typing import Any
 import joblib  # type: ignore[reportMissingTypeStubs]
 import pandas as pd
 from sklearn.ensemble import (  # type: ignore[reportMissingTypeStubs]
+    HistGradientBoostingClassifier,
     HistGradientBoostingRegressor,
 )
 
@@ -73,6 +74,22 @@ def fit_level_model(train: pd.DataFrame) -> Any:
 def predict_level(model: Any, df: pd.DataFrame) -> Any:
     """Predict min fares at horizon for frames with feature columns."""
     return model.predict(feature_matrix(df))
+
+
+def fit_drop_model(train: pd.DataFrame) -> Any:
+    """Fit Head B: will a price lower than today's appear after t?"""
+    X = feature_matrix(train)
+    y = train["y_drop"].astype(int)
+    model = HistGradientBoostingClassifier(
+        random_state=SEED, categorical_features="from_dtype",
+    )
+    model.fit(X, y)  # pyright: ignore[reportUnknownMemberType]
+    return model
+
+
+def predict_drop(model: Any, df: pd.DataFrame) -> Any:
+    """Drop probabilities (P[cheaper price appears after t])."""
+    return model.predict_proba(feature_matrix(df))[:, 1]
 
 
 def save_model(model: Any, path: str) -> None:
