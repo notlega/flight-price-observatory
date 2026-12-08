@@ -119,7 +119,7 @@ Missing days are permanent where noted: past booking-window dates are unsearchab
 
 **Analytics.** DuckDB SQL queries against Parquet. Route comparisons, seasonal trends, booking window analysis. Gold layer (aggregated route profiles, buy-advice, spike alerts) — implementation runbook for collaborators: [docs/gold_layer.md](docs/gold_layer.md).
 
-**Presentation.** (Future) Dashboard -- Streamlit + Plotly. Decoupled from pipeline. Consumes processed datasets only.
+**Presentation.** Dashboard -- marimo + Plotly (route explorer + spike board). Decoupled from pipeline. Consumes processed datasets only.
 
 ## Technology Stack
 
