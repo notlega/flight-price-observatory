@@ -125,7 +125,7 @@ Missing days are permanent where noted: past booking-window dates are unsearchab
 
 **Analytics.** DuckDB SQL queries against Parquet. Route comparisons, seasonal trends, booking window analysis. Gold layer — **implemented Dec 2026** (see [docs/gold_layer.md](docs/gold_layer.md) + [ADR-0007](docs/decisions/0007-gold-layer.md)): six tables — `route_daily_profile` (+ `airline_share`, `stops_distribution`), `lead_time_curve`, `forward_curve`, `price_spike_warning` — built by `cli gold`, published via `cli publish --tier gold` to `gold/<table>/` in the R2 bucket.
 
-**Presentation.** (Future) Dashboard -- Streamlit + Plotly. Decoupled from pipeline. Consumes processed datasets only.
+**Presentation.** Dashboard -- marimo + Plotly (route explorer + spike board). Decoupled from pipeline. Consumes processed datasets only.
 
 ## Technology Stack
 
