@@ -141,6 +141,7 @@ Missing days are permanent where noted: past booking-window dates are unsearchab
 | Testing         | pytest + ruff + basedpyright + coverage | 338 tests, 97% cov |
 | Storage         | Cloudflare R2     | S3-compatible, free 10 GB, pay after        |
 | Query           | DuckDB            | SQL over Parquet, no server                 |
+| ML              | scikit-learn      | Fare-level + floor-drop forecasting (hist-GB) |
 | Viz             | marimo + Plotly   | Interactive dashboard (`marimo run dashboard/views/`) |
 
 > **Note:** `fli` v0.9.0 has a parser bug ([#223](https://github.com/punitarani/fli/issues/223)) causing zero flights on routes with accented characters. Pinned to [PR #224 branch](https://github.com/punitarani/fli/pull/224). Monitor upstream for merge — switch back to PyPI release when available.
@@ -153,6 +154,7 @@ flight-price-observatory/
 |   +-- workflows/          # ci.yml (lint + test), collect.yml (scheduled collection)
 +-- cli/                    # CLI entry points (search, convert, transform, publish)
 +-- dashboard/              # marimo views over the gold tier (data seam + views/)
++-- forecasting/            # dual-target ML over gold (dataset, backtest, model, predict)
 +-- collector/              # core package: providers, services, models
 |   +-- providers/          #   one dir per flight data source (BaseProvider)
 |   +-- services/           #   pipeline + rate limiter
@@ -184,6 +186,10 @@ Core collection logic. Provider-agnostic pipeline. New provider = new file under
 ### dashboard/
 
 Marimo views over the gold tier (read-only). `dashboard/data.py` is the pytest-covered query seam; `dashboard/views/` holds one notebook per view — currently the route explorer (lead-time curve, forward curve, KPIs) and the spike board (alerts vs 90-day baseline). Run `uv run marimo run dashboard/views/` and open http://localhost:2718. Add a view by adding a notebook file.
+
+### forecasting/
+
+Dual-target ML over the gold tier: Head A predicts the min fare at a horizon (naive at h=7, hist-GB model at h=14/30 — walk-forward backtested against the naive baseline); Head B (experimental) classifies whether a cheaper fare will appear after today. `uv run python -m cli forecast --train` writes artifacts to `storage/models/`; `--predict` serves route-date forecasts. The dashboard overlays both.
 
 ## Getting Started
 
@@ -239,6 +245,12 @@ uv run python -m cli publish
 # Run the dashboard (marimo gallery: route explorer + spike board)
 uv run marimo run dashboard/views/
 
+# Train forecast models (writes storage/models/ artifacts)
+uv run python -m cli forecast --train
+
+# Predict a route-date (naive at h=7, model at h=14/30, drop probability)
+uv run python -m cli forecast --predict --origin SIN --destination KUL --dep-date 2027-01-06
+
 # Run tests + lint
 uv run pytest
 uv run lint
@@ -287,7 +299,7 @@ uv run lint
 - [x] Bronze->silver Parquet transformation (DuckDB) ([@notlega](https://github.com/notlega))
 - [ ] DuckDB analytical queries ([@josephyqf](https://github.com/josephyqf))
 - [x] Interactive dashboard — marimo gallery (route explorer, spike board) ([@josephyqf](https://github.com/josephyqf))
-- [ ] Price forecasting ML models ([@josephyqf](https://github.com/josephyqf))
+- [x] Price forecasting ML models — fare-level regression (h=14/30 beat naive by 6–15% in walk-forward backtest) + floor-drop classifier; v1, 5 months of history ([@josephyqf](https://github.com/josephyqf))
 - [ ] Additional providers ([@notlega](https://github.com/notlega))
 
 ## Ownership
