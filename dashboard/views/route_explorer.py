@@ -98,7 +98,7 @@ def _(con, data, mo, qp, route, url):
     fare_type = mo.ui.dropdown(
         options={_fare[f]: f for f in opts["fare_types"]}, label="Fare type",
         value=next(
-            (f for f in opts["fare_types"] if f == _qp_fare),
+            (_fare[f] for f in opts["fare_types"] if f == _qp_fare),
             next(iter(_fare[f] for f in opts["fare_types"]), None),
         ),
         on_change=lambda v: qp.set("fare", v),
@@ -106,7 +106,7 @@ def _(con, data, mo, qp, route, url):
     family = mo.ui.dropdown(
         options={_cover[f]: f for f in opts["families"]}, label="Data coverage",
         value=next(
-            (f for f in opts["families"] if f == _qp_fam),
+            (_cover[f] for f in opts["families"] if f == _qp_fam),
             next(iter(_cover[f] for f in opts["families"]), None),
         ),
         on_change=lambda v: qp.set("family", v),
@@ -189,13 +189,27 @@ def _(as_date, con, data, dep_date, forecast_for_date, mo, route, url):
                     )
             except FileNotFoundError:
                 pass
+            _delta = ""
+            _prev = data.profile_history(con, url, kpi_o, kpi_d, _dep, days=7)
+            if _prev:
+                _d = float(_s["price_median"]) - float(_prev["price_median"])
+                if _d > 0.5:
+                    _delta = mo.md(f"▲ median S${_d:.0f} higher than 7 days ago")
+                elif _d < -0.5:
+                    _delta = mo.md(f"▼ median S${-_d:.0f} lower than 7 days ago")
+                else:
+                    _delta = mo.md("median flat vs 7 days ago")
+            else:
+                _delta = mo.md("*no 7-day comparison available for this date*")
             _strip = mo.hstack([
                 mo.stat(value=f"{_s['n_fares']:,}", label="fares (latest day)"),
                 mo.stat(value=f"S${float(_s['price_min']):.0f}", label="min fare"),
                 mo.stat(value=f"S${float(_s['price_median']):.0f}", label="median fare"),
                 mo.stat(value=f"S${float(_s['price_p75']):.0f}", label="p75 fare"),
             ], justify="start")
-            kpis = mo.vstack([_strip, badge])
+            kpis = mo.vstack(
+                [_strip] + [b for b in (badge, _delta) if b]
+            )
         else:
             kpis = mo.md("*No profile data for this cell.*")
     kpis

@@ -295,3 +295,17 @@ def test_airport_names(gold_root: str) -> None:
     names = airport_names()
     assert names["KUL"] == "Kuala Lumpur International Airport - KUL"
     assert names["TPE"] == "Taiwan Taoyuan International Airport - TPE"
+
+
+def test_profile_history_nearest_within_tolerance(gold_root: str) -> None:
+    """Profile row ~7d before the latest search; None when beyond ±3d."""
+    from dashboard.data import profile_history
+
+    con = duckdb.connect()
+    # KUL dep 12-25: searches at 12-06 and 12-05 in fixture.
+    prev = profile_history(con, gold_root, "SIN", "KUL", date(2026, 12, 25), days=1)
+    assert prev is not None
+    assert prev["search_date"] == date(2026, 12, 5)
+
+    far = profile_history(con, gold_root, "SIN", "KUL", date(2026, 12, 25), days=30)
+    assert far is None
