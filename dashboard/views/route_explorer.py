@@ -26,7 +26,14 @@ def _():
         import dashboard.data as data
 
         import_mode = "bootstrapped via Path.cwd()"
-    return Path, data, date, forecast_for_date, go, import_mode, mo, sys, timedelta
+    def as_date(v):
+        """Normalize mo.ui.date values (str ISO or date) to datetime.date (G-C)."""
+        return v if isinstance(v, date) else date.fromisoformat(str(v))
+
+    return (
+        Path, as_date, data, date, forecast_for_date,
+        go, import_mode, mo, sys, timedelta,
+    )
 
 
 @app.cell
@@ -62,14 +69,17 @@ def _(con, data, mo, route, url):
 
 @app.cell
 def _(con, data, mo, route, url):
-    _dates = []
+    _bounds = (None, None)
     if route.value:
-        _dates = [str(x) for x in data.route_dep_dates(con, url, *route.value)]
-    dep_date = mo.ui.dropdown(
-        options=_dates, label="Departure date",
-        value=_dates[-1] if _dates else None,
+        _o = data.route_options(con, url, *route.value)
+        _bounds = (_o["dep_min"], _o["dep_max"])
+    dep_date = mo.ui.date(
+        label="Departure date",
+        start=_bounds[0],
+        stop=_bounds[1],
+        value=_bounds[1],  # default: newest departure with data
     )
-    return dep_date, _dates
+    return dep_date, _bounds
 
 
 @app.cell
@@ -121,11 +131,11 @@ def _(con, data, date, dep_date, family, fare_type, go, mo, route, url):
 
 
 @app.cell
-def _(con, data, date, dep_date, go, mo, route, url):
+def _(as_date, con, data, date, dep_date, forecast_for_date, go, mo, route, url):
     forward_out = mo.md("*Select a route to see the fare path.*")
     if route.value and dep_date.value:
         fc_o, fc_d = route.value
-        _dep = date.fromisoformat(dep_date.value)
+        _dep = as_date(dep_date.value)
         path = data.forward_curve(con, url, fc_o, fc_d, _dep)
         fig2 = go.Figure()
         fig2.add_trace(go.Scatter(
@@ -174,11 +184,11 @@ def _(con, data, date, dep_date, go, mo, route, url):
 
 
 @app.cell
-def _(con, data, date, dep_date, forecast_for_date, mo, route, url):
+def _(as_date, con, data, dep_date, forecast_for_date, mo, route, url):
     kpis = mo.md("*KPIs appear once a route and date are selected.*")
     if route.value and dep_date.value:
         kpi_o, kpi_d = route.value
-        _dep = date.fromisoformat(dep_date.value)
+        _dep = as_date(dep_date.value)
         _s = data.profile_summary(con, url, kpi_o, kpi_d, _dep)
         if _s:
             badge = ""
