@@ -9,11 +9,13 @@ app = marimo.App(width="medium")
 @app.cell
 def _():
     import sys
-    from datetime import date
+    from datetime import date, timedelta
     from pathlib import Path
 
     import marimo as mo
     import plotly.graph_objects as go
+
+    from forecasting.predict import forecast_for_date
 
     try:
         import dashboard.data as data
@@ -24,7 +26,7 @@ def _():
         import dashboard.data as data
 
         import_mode = "bootstrapped via Path.cwd()"
-    return Path, data, date, go, import_mode, mo, sys
+    return Path, data, date, forecast_for_date, go, import_mode, mo, sys, timedelta
 
 
 @app.cell
@@ -139,6 +141,27 @@ def _(con, data, date, dep_date, go, mo, route, url):
             line={"dash": "dot"},
             hovertemplate="%{x} — floor S$%{y:.0f}<extra></extra>",
         ))
+        try:
+            fc_rows = forecast_for_date(
+                con, url, "storage/models", fc_o, fc_d, _dep,
+            )
+            if fc_rows:
+                fig2.add_trace(go.Scatter(
+                    x=[
+                        date.fromisoformat(r["search_date"])
+                        + timedelta(days=r["horizon"])
+                        for r in fc_rows
+                    ],
+                    y=[r["predicted_min_fare"] for r in fc_rows],
+                    mode="markers+lines", name="forecast (h=7/14/30)",
+                    line={"dash": "dash", "color": "orange"},
+                    hovertemplate=(
+                        "+%{customdata}d — forecast S$%{y:.2f}<extra></extra>"
+                    ),
+                    customdata=[r["horizon"] for r in fc_rows],
+                ))
+        except FileNotFoundError:
+            pass  # models not trained yet — overlay omitted
         fig2.update_layout(
             title=f"Forward curve — {fc_o}→{fc_d} departing {_dep}",
             xaxis_title="Search date",
@@ -151,19 +174,40 @@ def _(con, data, date, dep_date, go, mo, route, url):
 
 
 @app.cell
-def _(con, data, date, dep_date, mo, route, url):
+def _(con, data, date, dep_date, forecast_for_date, mo, route, url):
     kpis = mo.md("*KPIs appear once a route and date are selected.*")
     if route.value and dep_date.value:
         kpi_o, kpi_d = route.value
         _dep = date.fromisoformat(dep_date.value)
         _s = data.profile_summary(con, url, kpi_o, kpi_d, _dep)
         if _s:
-            kpis = mo.hstack([
+            badge = ""
+            try:
+                f_rows = forecast_for_date(
+                    con, url, "storage/models", kpi_o, kpi_d, _dep,
+                )
+                if f_rows:
+                    _p = f_rows[0]["drop_probability"]
+                    badge = (
+                        mo.callout(
+                            f"🌧️ {_p:.0%} chance a cheaper fare appears",
+                            kind="warn",
+                        )
+                        if _p >= 0.5
+                        else mo.callout(
+                            f"✅ {_p:.0%} chance a cheaper fare appears",
+                            kind="info",
+                        )
+                    )
+            except FileNotFoundError:
+                pass
+            _strip = mo.hstack([
                 mo.stat(value=f"{_s['n_fares']:,}", label="fares (latest day)"),
                 mo.stat(value=f"S${_s['price_min']}", label="min fare"),
                 mo.stat(value=f"S${_s['price_median']}", label="median fare"),
                 mo.stat(value=f"S${_s['price_p75']}", label="p75 fare"),
             ], justify="start")
+            kpis = mo.vstack([_strip, badge])
         else:
             kpis = mo.md("*No profile data for this cell.*")
     kpis
