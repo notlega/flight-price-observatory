@@ -292,7 +292,7 @@ uv run lint
 - [x] Adaptive collection schedule (4-day cycle: full 0-270d, then 0-30d/0-60d/0-90d — see ADR-0006) ([@notlega](https://github.com/notlega))
 - [x] Bronze bundles in GitHub Releases (gzip) + R2 upload of silver Parquet ([@notlega](https://github.com/notlega))
 - [x] Bronze->silver Parquet transformation (DuckDB) ([@notlega](https://github.com/notlega))
-- [ ] DuckDB analytical queries ([@josephyqf](https://github.com/josephyqf))
+- [x] DuckDB analytical queries ([@josephyqf](https://github.com/josephyqf))
 - [x] Interactive dashboard — marimo gallery (route explorer, spike board) ([@josephyqf](https://github.com/josephyqf))
 - [x] Price forecasting ML models — fare-level regression (h=14/30 beat naive by 6–15% in walk-forward backtest) + floor-drop classifier; v1, 5 months of history ([@josephyqf](https://github.com/josephyqf))
 - [ ] Additional providers ([@notlega](https://github.com/notlega))
