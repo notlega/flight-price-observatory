@@ -286,3 +286,12 @@ def test_data_freshness(gold_root: str) -> None:
     f = data_freshness(con, gold_root)
     assert f["latest"] == date(2026, 12, 6)
     assert f["n_cells"] == 6
+
+
+def test_airport_names(gold_root: str) -> None:
+    """Display labels: 'Name - CODE', TPE supplement included."""
+    from dashboard.data import airport_names
+
+    names = airport_names()
+    assert names["KUL"] == "Kuala Lumpur International Airport - KUL"
+    assert names["TPE"] == "Taiwan Taoyuan International Airport - TPE"

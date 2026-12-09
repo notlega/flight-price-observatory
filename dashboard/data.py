@@ -19,6 +19,13 @@ _REQUIRED = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BU
 # pending — see PR flags). Kept here so the dashboard shows one route, not two.
 _EXTRA_NAME_TO_IATA = {"Taiwan Taoyuan International Airport": "TPE"}
 
+
+def airport_names() -> dict[str, str]:
+    """IATA code -> "Name - CODE" display label (search by name, read code)."""
+    rev = {code: name for name, code in AIRPORT_NAME_TO_IATA.items()}
+    rev.update({code: name for name, code in _EXTRA_NAME_TO_IATA.items()})
+    return {code: f"{name} - {code}" for code, name in rev.items()}
+
 LeadCurveRow = tuple[int, int, int, Decimal]
 ForwardRow = tuple[date, Decimal, Decimal, int]
 SpikeRow = tuple[
