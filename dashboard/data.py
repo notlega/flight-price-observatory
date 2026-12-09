@@ -86,20 +86,6 @@ def list_routes(con: Any, gold_url: str) -> list[tuple[str, str]]:
     return sorted({(_norm_airport(o), _norm_airport(d)) for o, d in rows})
 
 
-def route_dep_dates(
-    con: Any, gold_url: str, origin: str, destination: str,
-) -> list[date]:
-    """Distinct departure dates for a route, ordered."""
-    rows = con.execute(f"""
-        SELECT DISTINCT dep_date FROM read_parquet(
-            '{_sql_literal(gold_url)}/route_daily_profile/**/*.parquet')
-        WHERE origin = '{_sql_literal(origin)}'
-          AND destination = '{_sql_literal(destination)}'
-        ORDER BY dep_date
-    """).fetchall()
-    return cast(list[date], [r[0] for r in rows])
-
-
 def route_options(
     con: Any, gold_url: str, origin: str, destination: str,
 ) -> dict[str, Any]:
