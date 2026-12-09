@@ -276,3 +276,13 @@ def test_spike_alerts_all_when_unfiltered(gold_root: str) -> None:
 
     con = duckdb.connect()
     assert len(spike_alerts(con, gold_root)) == 4
+
+
+def test_data_freshness(gold_root: str) -> None:
+    """Freshness: latest search date + cell count for the display line."""
+    from dashboard.data import data_freshness
+
+    con = duckdb.connect()
+    f = data_freshness(con, gold_root)
+    assert f["latest"] == date(2026, 12, 6)
+    assert f["n_cells"] == 6
