@@ -51,9 +51,22 @@ def _(flagged_only, min_pct, mo):
 @app.cell
 def _(import_mode, mo):
     mo.md(
-        "# 🚨 Spike board\n\n"
-        f"*seam import: {import_mode} · current median vs trailing-90-day "
-        "same-week baseline · `flagged` is NULL (not false) when support is thin*"
+        f"# 🚨 Spike board\n\n"
+        f"*This page shows routes that suddenly got much more expensive than usual.*\n\n"
+        f"{mo.accordion({
+            '❓ New here? Click to see how to use this page': mo.md(
+                """
+1. **Read the box at the top** — it tells you how many routes got expensive
+   and which one is the worst right now.
+2. **The table lists each trip** — the higher the %, the more the price jumped
+   compared to what it used to be. 🔴 means the jump is extreme.
+3. **Use the slider** to decide how big a price jump you care about —
+   for example, slide it to 100 to only see prices that doubled.
+4. **See something you need?** If a trip you were planning shows up here,
+   it is probably better to book soon rather than wait.
+                """
+            ),
+        })}"
     )
     return ()
 

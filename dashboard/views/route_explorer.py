@@ -121,10 +121,14 @@ def _(as_date, con, data, mo, qp, route, url):
         _o = data.route_options(con, url, *route)
         _bounds = (_o["dep_min"], _o["dep_max"])
     _qp_dep = qp.get("dep")
-    try:
-        _dep_default = as_date(_qp_dep) if _qp_dep else _bounds[1]
-    except ValueError:
-        _dep_default = _bounds[1]
+    _dep_default = _bounds[1]
+    if _qp_dep and _bounds[0] and _bounds[1]:
+        try:
+            _cand = as_date(_qp_dep)
+            if _bounds[0] <= _cand <= _bounds[1]:
+                _dep_default = _cand  # deep link only when inside route bounds
+        except ValueError:
+            pass
     dep_date = mo.ui.date(
         label="Departure date",
         start=_bounds[0],
@@ -153,10 +157,25 @@ def _(con, data, url):
 @app.cell
 def _(fresh, import_mode, mo, route):
     hdr_o, hdr_d = route
+    explainer = mo.accordion({
+        "❓ New here? Click to see how to use this page": mo.md(
+            """
+1. **Pick where you're going** — choose your departure and destination airports.
+2. **Pick your travel date** — use the calendar under the selectors.
+3. **Look at the price cards** — they show what tickets cost today for that trip.
+4. **The yellow/orange box tells you what to do** —
+   ✅ means today's price is probably as good as it gets, so book it.
+   🌧️ means cheaper tickets might still show up, so it *may* be worth waiting a few days.
+5. **The two charts below** show the full story: the first one tells you *how many days
+   before the trip* tickets are usually cheapest, and the second one shows whether
+   the price for *your* date has been going up or down since we started watching it.
+            """
+        ),
+    })
     mo.md(
         f"# ✈️ Route explorer — {hdr_o} → {hdr_d}\n\n"
-        f"*seam import: {import_mode} · data as of {fresh['latest']} · "
-        f"{fresh['n_cells']:,} cells · pick a route, then fare type / family / date*"
+        f"*data as of {fresh['latest']} · {fresh['n_cells']:,} prices collected*\n\n"
+        f"{explainer}"
     )
     return ()
 
@@ -199,8 +218,6 @@ def _(as_date, con, data, dep_date, forecast_for_date, mo, route, url):
                     _delta = mo.md(f"▼ median S${-_d:.0f} lower than 7 days ago")
                 else:
                     _delta = mo.md("median flat vs 7 days ago")
-            else:
-                _delta = mo.md("*no 7-day comparison available for this date*")
             _strip = mo.hstack([
                 mo.stat(value=f"{_s['n_fares']:,}", label="fares (latest day)"),
                 mo.stat(value=f"S${float(_s['price_min']):.0f}", label="min fare"),
