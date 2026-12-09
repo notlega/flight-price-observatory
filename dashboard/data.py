@@ -168,6 +168,16 @@ def profile_summary(
     return cast("dict[str, Any]", dict(zip(keys, row, strict=True)))
 
 
+def data_freshness(con: Any, gold_url: str) -> dict[str, Any]:
+    """Data freshness for the display line: latest search date + cell count."""
+    row = con.execute(f"""
+        SELECT max(search_date) AS latest, count(*) AS n_cells
+        FROM read_parquet(
+            '{_sql_literal(gold_url)}/route_daily_profile/**/*.parquet')
+    """).fetchone()
+    return {"latest": row[0], "n_cells": row[1]}
+
+
 def spike_alerts(
     con: Any, gold_url: str, flagged_only: bool = False, min_pct: float | None = None,
 ) -> list[SpikeRow]:

@@ -47,7 +47,10 @@ def _(data):
 def _(con, data, mo, url):
     _pairs = data.list_routes(con, url)
     _options = {f"{o} → {d}": (o, d) for o, d in _pairs}
-    route = mo.ui.dropdown(options=_options, label="Route")
+    _default = "SIN → KUL" if "SIN → KUL" in _options else (
+        next(iter(_options)) if _options else None
+    )
+    route = mo.ui.dropdown(options=_options, label="Route", value=_default)
     return route, _pairs
 
 
@@ -91,14 +94,61 @@ def _(dep_date, family, fare_type, mo, route):
 
 
 @app.cell
-def _(import_mode, mo, route):
+def _(con, data, url):
+    fresh = data.data_freshness(con, url)
+    return (fresh,)
+
+
+@app.cell
+def _(fresh, import_mode, mo, route):
     hdr_o, hdr_d = route.value if route.value else ("—", "—")
     mo.md(
         f"# ✈️ Route explorer — {hdr_o} → {hdr_d}\n\n"
-        f"*seam import: {import_mode} · data: gold on R2 · "
-        "pick a route, then fare type / family / date*"
+        f"*seam import: {import_mode} · data as of {fresh['latest']} · "
+        f"{fresh['n_cells']:,} cells · pick a route, then fare type / family / date*"
     )
     return ()
+
+
+@app.cell
+def _(as_date, con, data, dep_date, forecast_for_date, mo, route, url):
+    kpis = mo.md("*KPIs appear once a route and date are selected.*")
+    if route.value and dep_date.value:
+        kpi_o, kpi_d = route.value
+        _dep = as_date(dep_date.value)
+        _s = data.profile_summary(con, url, kpi_o, kpi_d, _dep)
+        if _s:
+            badge = ""
+            try:
+                f_rows = forecast_for_date(
+                    con, url, "storage/models", kpi_o, kpi_d, _dep,
+                )
+                if f_rows:
+                    _p = f_rows[0]["drop_probability"]
+                    badge = (
+                        mo.callout(
+                            f"🌧️ {_p:.0%} chance a cheaper fare appears",
+                            kind="warn",
+                        )
+                        if _p >= 0.5
+                        else mo.callout(
+                            f"✅ {_p:.0%} chance a cheaper fare appears",
+                            kind="info",
+                        )
+                    )
+            except FileNotFoundError:
+                pass
+            _strip = mo.hstack([
+                mo.stat(value=f"{_s['n_fares']:,}", label="fares (latest day)"),
+                mo.stat(value=f"S${_s['price_min']}", label="min fare"),
+                mo.stat(value=f"S${_s['price_median']}", label="median fare"),
+                mo.stat(value=f"S${_s['price_p75']}", label="p75 fare"),
+            ], justify="start")
+            kpis = mo.vstack([_strip, badge])
+        else:
+            kpis = mo.md("*No profile data for this cell.*")
+    kpis
+    return (kpis,)
 
 
 @app.cell
@@ -181,47 +231,6 @@ def _(as_date, con, data, date, dep_date, forecast_for_date, go, mo, route, url)
         forward_out = fig2
     forward_out
     return (forward_out,)
-
-
-@app.cell
-def _(as_date, con, data, dep_date, forecast_for_date, mo, route, url):
-    kpis = mo.md("*KPIs appear once a route and date are selected.*")
-    if route.value and dep_date.value:
-        kpi_o, kpi_d = route.value
-        _dep = as_date(dep_date.value)
-        _s = data.profile_summary(con, url, kpi_o, kpi_d, _dep)
-        if _s:
-            badge = ""
-            try:
-                f_rows = forecast_for_date(
-                    con, url, "storage/models", kpi_o, kpi_d, _dep,
-                )
-                if f_rows:
-                    _p = f_rows[0]["drop_probability"]
-                    badge = (
-                        mo.callout(
-                            f"🌧️ {_p:.0%} chance a cheaper fare appears",
-                            kind="warn",
-                        )
-                        if _p >= 0.5
-                        else mo.callout(
-                            f"✅ {_p:.0%} chance a cheaper fare appears",
-                            kind="info",
-                        )
-                    )
-            except FileNotFoundError:
-                pass
-            _strip = mo.hstack([
-                mo.stat(value=f"{_s['n_fares']:,}", label="fares (latest day)"),
-                mo.stat(value=f"S${_s['price_min']}", label="min fare"),
-                mo.stat(value=f"S${_s['price_median']}", label="median fare"),
-                mo.stat(value=f"S${_s['price_p75']}", label="p75 fare"),
-            ], justify="start")
-            kpis = mo.vstack([_strip, badge])
-        else:
-            kpis = mo.md("*No profile data for this cell.*")
-    kpis
-    return (kpis,)
 
 
 if __name__ == "__main__":
