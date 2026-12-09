@@ -44,24 +44,37 @@ def _(data):
 
 
 @app.cell
-def _(con, data, mo, url):
+def _():
+    qp = mo.query_params()
+    return (qp,)
+
+
+@app.cell
+def _(con, data, mo, qp, url):
     _pairs = data.list_routes(con, url)
     _names = data.airport_names()
     _origins = sorted({o for o, _d in _pairs})
     _dests = sorted({d for _o, d in _pairs}, key=lambda c: _names.get(c, c))
     _origin_opts = {_names.get(o, o): o for o in _origins}
+    _qp_from = qp.get("from") or "SIN"
+    _qp_to = qp.get("to") or "KUL"
     origin = mo.ui.dropdown(
         options=_origin_opts, label="Departure",
-        value=next(iter(_origin_opts)) if _origin_opts else None,
+        value=next(
+            (n for n, v in _origin_opts.items() if v == _qp_from),
+            next(iter(_origin_opts)) if _origin_opts else None,
+        ),
+        on_change=lambda v: qp.set("from", v),
     )
     _dest_opts = {_names.get(d, d): d for d in _dests}
-    _dest_default = next(
-        (name for name, v in _dest_opts.items() if v == "KUL"),
-        next(iter(_dest_opts)) if _dest_opts else None,
-    )
     destination = mo.ui.dropdown(
         options=_dest_opts, label="Destination",
-        value=_dest_default, searchable=True,
+        value=next(
+            (n for n, v in _dest_opts.items() if v == _qp_to),
+            next(iter(_dest_opts)) if _dest_opts else None,
+        ),
+        searchable=True,
+        on_change=lambda v: qp.set("to", v),
     )
     return destination, origin
 
@@ -73,35 +86,51 @@ def _(destination, origin):
 
 
 @app.cell
-def _(con, data, mo, route, url):
+def _(con, data, mo, qp, route, url):
     _cover = {"full": "Full window (270d)", "w90": "~90 days",
               "w60": "~60 days", "w30": "~30 days"}
     _fare = {"one_way": "One-way", "round_trip": "Return trip"}
     opts = {"fare_types": [], "families": [], "dep_min": None, "dep_max": None}
     if all(route):
         opts = data.route_options(con, url, *route)
+    _qp_fare = qp.get("fare")
+    _qp_fam = qp.get("family")
     fare_type = mo.ui.dropdown(
         options={_fare[f]: f for f in opts["fare_types"]}, label="Fare type",
-        value=next(iter(_fare[f] for f in opts["fare_types"]), None),
+        value=next(
+            (f for f in opts["fare_types"] if f == _qp_fare),
+            next(iter(_fare[f] for f in opts["fare_types"]), None),
+        ),
+        on_change=lambda v: qp.set("fare", v),
     )
     family = mo.ui.dropdown(
         options={_cover[f]: f for f in opts["families"]}, label="Data coverage",
-        value=next(iter(_cover[f] for f in opts["families"]), None),
+        value=next(
+            (f for f in opts["families"] if f == _qp_fam),
+            next(iter(_cover[f] for f in opts["families"]), None),
+        ),
+        on_change=lambda v: qp.set("family", v),
     )
     return family, fare_type, opts
 
 
 @app.cell
-def _(con, data, mo, route, url):
+def _(as_date, con, data, mo, qp, route, url):
     _bounds = (None, None)
     if all(route):
         _o = data.route_options(con, url, *route)
         _bounds = (_o["dep_min"], _o["dep_max"])
+    _qp_dep = qp.get("dep")
+    try:
+        _dep_default = as_date(_qp_dep) if _qp_dep else _bounds[1]
+    except ValueError:
+        _dep_default = _bounds[1]
     dep_date = mo.ui.date(
         label="Departure date",
         start=_bounds[0],
         stop=_bounds[1],
-        value=_bounds[1],  # default: newest departure with data
+        value=_dep_default,
+        on_change=lambda v: qp.set("dep", str(v)),
     )
     return dep_date, _bounds
 
@@ -145,8 +174,8 @@ def _(as_date, con, data, dep_date, forecast_for_date, mo, route, url):
                 f_rows = forecast_for_date(
                     con, url, "storage/models", kpi_o, kpi_d, _dep,
                 )
-                if f_rows:
-                    _p = f_rows[0]["drop_probability"]
+                _p = f_rows[0]["drop_probability"] if f_rows else None
+                if _p is not None:
                     badge = (
                         mo.callout(
                             f"🌧️ {_p:.0%} chance a cheaper fare appears",
@@ -210,24 +239,32 @@ def _(as_date, con, data, date, dep_date, forecast_for_date, go, mo, route, url)
         fc_o, fc_d = route
         _dep = as_date(dep_date.value)
         path = data.forward_curve(con, url, fc_o, fc_d, _dep)
-        fig2 = go.Figure()
-        fig2.add_trace(go.Scatter(
-            x=[r[0] for r in path],
-            y=[float(r[1]) for r in path],
-            mode="lines+markers", name="day min fare",
-            hovertemplate="%{x} — day min S$%{y:.0f}<extra></extra>",
-        ))
-        fig2.add_trace(go.Scatter(
-            x=[r[0] for r in path],
-            y=[float(r[2]) for r in path],
-            mode="lines", name="cheapest so far (floor)",
-            line={"dash": "dot"},
-            hovertemplate="%{x} — floor S$%{y:.0f}<extra></extra>",
-        ))
-        try:
-            fc_rows = forecast_for_date(
-                con, url, "storage/models", fc_o, fc_d, _dep,
+        if not path:
+            forward_out = mo.md(
+                f"*No fare data for {fc_o}→{fc_d} departing {_dep} — "
+                "try another date.*"
             )
+        else:
+            fig2 = go.Figure()
+            fig2.add_trace(go.Scatter(
+                x=[r[0] for r in path],
+                y=[float(r[1]) for r in path],
+                mode="lines+markers", name="day min fare",
+                hovertemplate="%{x} — day min S$%{y:.0f}<extra></extra>",
+            ))
+            fig2.add_trace(go.Scatter(
+                x=[r[0] for r in path],
+                y=[float(r[2]) for r in path],
+                mode="lines", name="cheapest so far (floor)",
+                line={"dash": "dot"},
+                hovertemplate="%{x} — floor S$%{y:.0f}<extra></extra>",
+            ))
+            try:
+                fc_rows = forecast_for_date(
+                    con, url, "storage/models", fc_o, fc_d, _dep,
+                )
+            except FileNotFoundError:
+                fc_rows = []  # models not trained yet — overlay omitted
             if fc_rows:
                 fig2.add_trace(go.Scatter(
                     x=[
@@ -243,33 +280,31 @@ def _(as_date, con, data, date, dep_date, forecast_for_date, go, mo, route, url)
                     ),
                     customdata=[r["horizon"] for r in fc_rows],
                 ))
-        except FileNotFoundError:
-            pass  # models not trained yet — overlay omitted
-        fig2.update_layout(
-            title=f"Forward curve — {fc_o}→{fc_d} departing {_dep}",
-            xaxis_title="Search date",
-            yaxis_title="Fare (SGD)",
-            showlegend=False,
-            height=420,
-        )
-        for y_val, label, color in (
-            (float(path[-1][1]), "day min", "#6366fa"),
-            (float(path[-1][2]), "floor", "#2a9d8f"),
-        ):
-            fig2.add_annotation(
-                x=path[-1][0], y=y_val, text=label,
-                font={"color": color, "size": 11}, showarrow=False,
-                xanchor="left", xshift=4,
+            fig2.update_layout(
+                title=f"Forward curve — {fc_o}→{fc_d} departing {_dep}",
+                xaxis_title="Search date",
+                yaxis_title="Fare (SGD)",
+                showlegend=False,
+                height=420,
             )
-        if fc_rows:
-            fig2.add_annotation(
-                x=date.fromisoformat(fc_rows[-1]["search_date"])
-                + timedelta(days=fc_rows[-1]["horizon"]),
-                y=fc_rows[-1]["predicted_min_fare"], text="forecast",
-                font={"color": "orange", "size": 11}, showarrow=False,
-                xanchor="left", xshift=4,
-            )
-        forward_out = fig2
+            for y_val, label, color in (
+                (float(path[-1][1]), "day min", "#6366fa"),
+                (float(path[-1][2]), "floor", "#2a9d8f"),
+            ):
+                fig2.add_annotation(
+                    x=path[-1][0], y=y_val, text=label,
+                    font={"color": color, "size": 11}, showarrow=False,
+                    xanchor="left", xshift=4,
+                )
+            if fc_rows:
+                fig2.add_annotation(
+                    x=date.fromisoformat(fc_rows[-1]["search_date"])
+                    + timedelta(days=fc_rows[-1]["horizon"]),
+                    y=fc_rows[-1]["predicted_min_fare"], text="forecast",
+                    font={"color": "orange", "size": 11}, showarrow=False,
+                    xanchor="left", xshift=4,
+                )
+            forward_out = fig2
     forward_out
     return (forward_out,)
 
