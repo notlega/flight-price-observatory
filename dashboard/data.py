@@ -5,7 +5,7 @@ the gold tables) so tests run against local fixtures while production reads
 R2 via httpfs. No R2 URL is ever hardcoded inside SQL.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
@@ -175,6 +175,38 @@ def profile_summary(
     return cast("dict[str, Any]", dict(zip(keys, row, strict=True)))
 
 
+def profile_history(
+    con: Any, gold_url: str, origin: str, destination: str, dep_date: Any,
+    days: int = 7,
+) -> dict[str, Any] | None:
+    """Profile row ~``days`` before the latest search (±3d tolerance), or None."""
+    latest = con.execute(f"""
+        SELECT max(search_date) FROM read_parquet(
+            '{_sql_literal(gold_url)}/route_daily_profile/**/*.parquet')
+        WHERE origin = '{_sql_literal(origin)}'
+          AND destination = '{_sql_literal(destination)}'
+          AND dep_date = DATE '{dep_date.isoformat()}'
+    """).fetchone()[0]
+    if latest is None:
+        return None
+    target = latest - timedelta(days=days)
+    row = con.execute(f"""
+        SELECT search_date, n_offers, n_fares, n_runs,
+               price_min, price_p25, price_median, price_p75, price_max
+        FROM read_parquet(
+            '{_sql_literal(gold_url)}/route_daily_profile/**/*.parquet')
+        WHERE origin = '{_sql_literal(origin)}'
+          AND destination = '{_sql_literal(destination)}'
+          AND dep_date = DATE '{dep_date.isoformat()}'
+          AND abs(search_date - DATE '{target.isoformat()}') <= 3
+        ORDER BY abs(search_date - DATE '{target.isoformat()}'), search_date
+        LIMIT 1
+    """).fetchone()
+    keys = ("search_date", "n_offers", "n_fares", "n_runs",
+            "price_min", "price_p25", "price_median", "price_p75", "price_max")
+    return dict(zip(keys, row, strict=True)) if row else None
+
+
 def data_freshness(con: Any, gold_url: str) -> dict[str, Any]:
     """Data freshness for the display line: latest search date + cell count."""
     row = con.execute(f"""
@@ -188,7 +220,8 @@ def data_freshness(con: Any, gold_url: str) -> dict[str, Any]:
 def spike_alerts(
     con: Any, gold_url: str, flagged_only: bool = False, min_pct: float | None = None,
 ) -> list[SpikeRow]:
-    """Spike alert rows, hottest first; optional flag/pct filters."""
+    """Spike alert rows, hottest first; optional flag/pct filters.
+    """
     where = ["1=1"]
     if flagged_only:
         where.append("flagged IS TRUE")

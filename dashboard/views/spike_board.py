@@ -37,7 +37,7 @@ def _(data):
 def _(mo):
     flagged_only = mo.ui.switch(label="Flagged only", value=True)
     min_pct = mo.ui.slider(
-        start=0, stop=200, step=5, value=25, label="Min % vs baseline",
+        start=0, stop=200, step=5, value=25, label="Alert threshold (%)",
     )
     return flagged_only, min_pct
 
@@ -70,15 +70,42 @@ def _(con, data, flagged_only, min_pct, url):
 
 @app.cell
 def _(alerts, mo):
+    _flagged = [r for r in alerts if r[8] is True]
+    if _flagged:
+        _worst = max(_flagged, key=lambda r: r[7] or 0)
+        mo.callout(
+            f"⚠️ {len(_flagged)} route-dates flagged; worst: "
+            f"{_worst[0]} → {_worst[1]} departing {_worst[2]} "
+            f"at +{_worst[7]:.0f}% vs baseline",
+            kind="warn",
+        )
+    else:
+        mo.callout("✅ Nothing flagged at this threshold.", kind="success")
+    return ()
+
+
+@app.cell
+def _(alerts, mo):
+    def _sev(pct, flagged):
+        if pct is None:
+            return "⚪ no baseline"
+        if not flagged:
+            return "⚪ stable"
+        if pct >= 100:
+            return "🔴 extreme"
+        if pct >= 50:
+            return "🟠 high"
+        return "🟡 elevated"
+
     _rows = [
         {
             "route": f"{r[0]} → {r[1]}",
             "dep_date": str(r[2]),
+            "severity": _sev(r[7], r[8]),
             "current_median": float(r[3]),
             "baseline_median": float(r[5]) if r[5] is not None else None,
             "pct_vs_baseline": r[7],
             "current_n_fares": r[4],
-            "flagged": r[8],
         }
         for r in alerts
     ]
