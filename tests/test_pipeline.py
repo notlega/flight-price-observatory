@@ -762,9 +762,12 @@ async def test_run_preflight_refreshes_when_no_proxies(tmp_path):
     pipeline.db_path = str(tmp_path / "state.db")
     with (
         patch("collector.services.search_pipeline.AsyncSession", new=FakeCurlSession),
-        pytest.raises(RuntimeError, match="refusing to run"),
+        patch("collector.services.search_pipeline.date") as fake_date,
     ):
-        await pipeline.run(date(2026, 12, 1), date(2026, 12, 1), max_days_ahead=330)
+        fake_date.today.return_value = date(2026, 8, 1)
+        fake_date.side_effect = lambda *a, **k: date(*a, **k)
+        with pytest.raises(RuntimeError, match="refusing to run"):
+            await pipeline.run(date(2026, 8, 1), date(2026, 8, 1), max_days_ahead=330)
     assert rotator.refreshes == [(False, None), (True, None)]
 
 

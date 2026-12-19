@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
@@ -24,6 +24,13 @@ from tests.libs.fakes import FakeResponse, FakeSession, FakeSessionFactory
 SIN = Airport["SIN"]
 KUL = Airport["KUL"]
 PROXY = "http://p:1"
+
+# Travel dates must be in the future (FlightSegment rejects past dates) and
+# must stay valid as time passes — derive them relative to today.
+_dep = date.today() + timedelta(days=30)
+_DEP = _dep.isoformat()
+_RET = (date.today() + timedelta(days=37)).isoformat()
+_DEP_DT = datetime(_dep.year, _dep.month, _dep.day)
 
 
 def _provider(**kwargs) -> GoogleFlightsProvider:
@@ -70,7 +77,7 @@ async def _search(session: Any):
     return await _provider().search(
         SIN,
         KUL,
-        "2026-12-01",
+        _DEP,
         currency="SGD",
         proxy_url=PROXY,
         session=session,
@@ -110,7 +117,7 @@ async def test_search_past_return_date_raises_data_error():
         await _provider().search(
             SIN,
             KUL,
-            "2026-12-01",
+            _DEP,
             currency="SGD",
             proxy_url=PROXY,
             return_date="2000-01-01",
@@ -248,7 +255,7 @@ async def test_search_owned_session_is_closed():
         ),
         pytest.raises(ProviderBlockedError),
     ):
-        await _provider().search(SIN, KUL, "2026-12-01", proxy_url=PROXY, session=None)
+        await _provider().search(SIN, KUL, _DEP, proxy_url=PROXY, session=None)
 
     assert len(factory.created) == 1
     assert factory.created[0].closed
@@ -342,7 +349,7 @@ async def test_search_generic_exception_escapes_as_other():
 async def test_search_requires_proxy():
     session = FakeSession()
     with pytest.raises(ProviderConnectionError):
-        await _provider().search(SIN, KUL, "2026-12-01", session=cast(Any, session))
+        await _provider().search(SIN, KUL, _DEP, session=cast(Any, session))
 
 
 class _FakeLeg:
@@ -390,7 +397,7 @@ async def test_search_round_trip_expands_return_leg():
     def make_flight(price):
         return _FakeFlight(
             price,
-            legs=[_FakeLeg(SIN, KUL, datetime(2026, 12, 1))],
+            legs=[_FakeLeg(SIN, KUL, _DEP_DT)],
             token=f"t{price}",
         )
 
@@ -412,11 +419,11 @@ async def test_search_round_trip_expands_return_leg():
         result = await _provider(rt_expand_top_n=1).search(
             SIN,
             KUL,
-            "2026-12-01",
+            _DEP,
             currency="SGD",
             proxy_url=PROXY,
             session=cast(Any, session),
-            return_date="2026-12-08",
+            return_date=_RET,
         )
 
     assert result is not None
@@ -443,7 +450,7 @@ async def test_search_round_trip_keeps_successful_expands_on_partial_failure():
     def make_flight(price):
         return _FakeFlight(
             price,
-            legs=[_FakeLeg(SIN, KUL, datetime(2026, 12, 1))],
+            legs=[_FakeLeg(SIN, KUL, _DEP_DT)],
             token=f"t{price}",
         )
 
@@ -464,11 +471,11 @@ async def test_search_round_trip_keeps_successful_expands_on_partial_failure():
         result = await _provider(rt_expand_top_n=3).search(
             SIN,
             KUL,
-            "2026-12-01",
+            _DEP,
             currency="SGD",
             proxy_url=PROXY,
             session=cast(Any, session),
-            return_date="2026-12-08",
+            return_date=_RET,
         )
 
     assert result is not None
@@ -492,7 +499,7 @@ async def test_search_round_trip_raises_when_all_expands_fail():
     def make_flight(price):
         return _FakeFlight(
             price,
-            legs=[_FakeLeg(SIN, KUL, datetime(2026, 12, 1))],
+            legs=[_FakeLeg(SIN, KUL, _DEP_DT)],
             token=f"t{price}",
         )
 
@@ -515,11 +522,11 @@ async def test_search_round_trip_raises_when_all_expands_fail():
         await _provider(rt_expand_top_n=3).search(
             SIN,
             KUL,
-            "2026-12-01",
+            _DEP,
             currency="SGD",
             proxy_url=PROXY,
             session=cast(Any, session),
-            return_date="2026-12-08",
+            return_date=_RET,
         )
 
     assert session.post.await_count == 4
@@ -539,7 +546,7 @@ async def test_search_round_trip_raises_when_empty_inbound_and_error_mixed():
     def make_flight(price):
         return _FakeFlight(
             price,
-            legs=[_FakeLeg(SIN, KUL, datetime(2026, 12, 1))],
+            legs=[_FakeLeg(SIN, KUL, _DEP_DT)],
             token=f"t{price}",
         )
 
@@ -561,11 +568,11 @@ async def test_search_round_trip_raises_when_empty_inbound_and_error_mixed():
         await _provider(rt_expand_top_n=2).search(
             SIN,
             KUL,
-            "2026-12-01",
+            _DEP,
             currency="SGD",
             proxy_url=PROXY,
             session=cast(Any, session),
-            return_date="2026-12-08",
+            return_date=_RET,
         )
 
     assert session.post.await_count == 3
@@ -580,7 +587,7 @@ async def test_search_round_trip_returns_none_when_all_expands_empty():
     def make_flight(price):
         return _FakeFlight(
             price,
-            legs=[_FakeLeg(SIN, KUL, datetime(2026, 12, 1))],
+            legs=[_FakeLeg(SIN, KUL, _DEP_DT)],
             token=f"t{price}",
         )
 
@@ -598,11 +605,11 @@ async def test_search_round_trip_returns_none_when_all_expands_empty():
         await _provider(rt_expand_top_n=2).search(
             SIN,
             KUL,
-            "2026-12-01",
+            _DEP,
             currency="SGD",
             proxy_url=PROXY,
             session=cast(Any, session),
-            return_date="2026-12-08",
+            return_date=_RET,
         )
 
     assert session.post.await_count == 3
@@ -630,7 +637,7 @@ async def test_search_round_trip_all_expands_fail_raises_same_error(error):
     def make_flight(price):
         return _FakeFlight(
             price,
-            legs=[_FakeLeg(SIN, KUL, datetime(2026, 12, 1))],
+            legs=[_FakeLeg(SIN, KUL, _DEP_DT)],
             token=f"t{price}",
         )
 
@@ -648,11 +655,11 @@ async def test_search_round_trip_all_expands_fail_raises_same_error(error):
         await _provider(rt_expand_top_n=2).search(
             SIN,
             KUL,
-            "2026-12-01",
+            _DEP,
             currency="SGD",
             proxy_url=PROXY,
             session=cast(Any, session),
-            return_date="2026-12-08",
+            return_date=_RET,
         )
 
     assert session.post.await_count == 3
@@ -673,7 +680,7 @@ async def test_search_round_trip_keeps_single_successful_expand():
     def make_flight(price):
         return _FakeFlight(
             price,
-            legs=[_FakeLeg(SIN, KUL, datetime(2026, 12, 1))],
+            legs=[_FakeLeg(SIN, KUL, _DEP_DT)],
             token=f"t{price}",
         )
 
@@ -690,11 +697,11 @@ async def test_search_round_trip_keeps_single_successful_expand():
         result = await _provider(rt_expand_top_n=3).search(
             SIN,
             KUL,
-            "2026-12-01",
+            _DEP,
             currency="SGD",
             proxy_url=PROXY,
             session=cast(Any, session),
-            return_date="2026-12-08",
+            return_date=_RET,
         )
 
     assert result is not None
@@ -711,7 +718,7 @@ async def test_search_round_trip_preserves_outbound_order():
     def make_flight(price):
         return _FakeFlight(
             price,
-            legs=[_FakeLeg(SIN, KUL, datetime(2026, 12, 1))],
+            legs=[_FakeLeg(SIN, KUL, _DEP_DT)],
             token=f"t{price}",
         )
 
@@ -733,11 +740,11 @@ async def test_search_round_trip_preserves_outbound_order():
         result = await _provider(rt_expand_top_n=3).search(
             SIN,
             KUL,
-            "2026-12-01",
+            _DEP,
             currency="SGD",
             proxy_url=PROXY,
             session=cast(Any, session),
-            return_date="2026-12-08",
+            return_date=_RET,
         )
 
     assert result is not None
@@ -759,7 +766,7 @@ async def test_search_round_trip_zero_expand_top_n_returns_none():
             "collector.providers.google_flights.provider.parse_flight_row",
             return_value=_FakeFlight(
                 100,
-                legs=[_FakeLeg(SIN, KUL, datetime(2026, 12, 1))],
+                legs=[_FakeLeg(SIN, KUL, _DEP_DT)],
                 token="t100",
             ),
         ),
@@ -767,11 +774,11 @@ async def test_search_round_trip_zero_expand_top_n_returns_none():
         result = await _provider(rt_expand_top_n=0).search(
             SIN,
             KUL,
-            "2026-12-01",
+            _DEP,
             currency="SGD",
             proxy_url=PROXY,
             session=cast(Any, session),
-            return_date="2026-12-08",
+            return_date=_RET,
         )
 
     assert result is None
@@ -787,7 +794,7 @@ async def test_search_round_trip_single_expand_empty_returns_none():
     def make_flight(price):
         return _FakeFlight(
             price,
-            legs=[_FakeLeg(SIN, KUL, datetime(2026, 12, 1))],
+            legs=[_FakeLeg(SIN, KUL, _DEP_DT)],
             token=f"t{price}",
         )
 
@@ -805,11 +812,11 @@ async def test_search_round_trip_single_expand_empty_returns_none():
         await _provider(rt_expand_top_n=1).search(
             SIN,
             KUL,
-            "2026-12-01",
+            _DEP,
             currency="SGD",
             proxy_url=PROXY,
             session=cast(Any, session),
-            return_date="2026-12-08",
+            return_date=_RET,
         )
 
     assert session.post.await_count == 2
