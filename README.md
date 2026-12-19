@@ -1,6 +1,6 @@
 # Flight Price Observatory
 
-Auto-collect, store, analyse historical airfare data. SIN -> 15 Asian destinations. Build longitudinal dataset for trend analysis + ML.
+Auto-collect, store, analyse historical airfare data. SIN -> 16 Asian destinations. Build longitudinal dataset for trend analysis + ML.
 
 Unlike normal flight search (show current price), this snapshots prices over time -> spot patterns across booking windows, seasons, airlines, routes.
 
@@ -84,7 +84,7 @@ Details: [docs/architecture.md](docs/architecture.md), [docs/design.md](docs/des
 | `flight_type` | VARCHAR | `ONE_WAY` \| `ROUND_TRIP` |
 | `searched_at` | TIMESTAMP | when the fare was queried |
 | `price` | DECIMAL(12,2) | 2dp, local currency (SGD observed) |
-| `price_present` | BOOLEAN | false when fare unavailable (≈10% of rows) |
+| `price_present` | BOOLEAN | false when fare unavailable (≈20% of rows) |
 | `currency` | VARCHAR | ISO 4217 |
 | `duration_minutes` | INTEGER | |
 | `stops` | INTEGER | |
@@ -99,7 +99,7 @@ Details: [docs/architecture.md](docs/architecture.md), [docs/design.md](docs/des
 
 Querying: target the silver prefix directly; `origin`/`destination` are real columns, so `hive_partitioning` is not required (still harmless). Ingest via DuckDB `read_parquet('s3://.../**/*.parquet')` / `httpfs`, or `aws s3 sync`.
 
-Totals: 55 runs, 986 files, ~740 MB, ~23.6M rows (v2 re-projection from bronze recovered ~10% null-price rows that v1 backfill had dropped). 18 unique destinations: the 16-route catalog (SIN → KUL/CGK/BKK/HKT/DPS/MNL/SGN/HAN/NRT/KIX/HND/TPE/PVG/PEK/ICN/PUS) plus HKG, captured once by a backfill run outside the catalog.
+Totals: ~145 runs, ~3,850 files, ~2.1 GB, ~66M rows as of Dec 2026, growing every 4-day cycle (v2 re-projection from bronze recovered ~10% null-price rows that v1 backfill had dropped). 18 unique destinations: the 16-route catalog (SIN → KUL/CGK/BKK/HKT/DPS/MNL/SGN/HAN/NRT/KIX/HND/TPE/PVG/PEK/ICN/PUS) plus HKG, captured once by a backfill run outside the catalog.
 
 **Backfill.** Historical local JSONL (Jul 11 — Aug 17, 43 files) uploaded to R2 silver + GitHub release `backfill-archive` (43 bronze gz assets). Covering pre-schedule data gap.
 
@@ -117,6 +117,12 @@ Totals: 55 runs, 986 files, ~740 MB, ~23.6M rows (v2 re-projection from bronze r
 
 Missing days are permanent where noted: past booking-window dates are unsearchable, so a failed/lost run cannot be re-collected. 0818/0826/0831/0902 have neither bronze nor silver. Draft releases: `bronze-20260830` holds full (0830) + w60 (0901), but lost w30 (0831) + w90 (0902); `bronze-20260903` holds w30 (0904) + w60 (0905), but lost day0 full (0903) + w90 (0906) — re-covered by cycle-20260907.
 
+**Known data quirks.** Silver-side issues flagged to the silver owner:
+
+- Recent TPE rows store the full airport name (`Taiwan Taoyuan International Airport`) instead of the IATA code — the transform's name->IATA map lacks the entry; older TPE rows are correct.
+- Null-price share is climbing (Aug ~17% -> Dec ~27%): pipeline drift worth investigating.
+- A small share of rows carries non-SGD currencies (proxy-locale leakage) — filter on `currency` when analysing prices.
+
 **Analytics.** DuckDB SQL queries against Parquet. Route comparisons, seasonal trends, booking window analysis. Gold layer (aggregated route profiles, buy-advice, spike alerts) — implementation runbook for collaborators: [docs/gold_layer.md](docs/gold_layer.md).
 
 **Presentation.** (Future) Dashboard -- Streamlit + Plotly. Decoupled from pipeline. Consumes processed datasets only.
@@ -133,7 +139,7 @@ Missing days are permanent where noted: past booking-window dates are unsearchab
 | Progress        | log lines         | Periodic %/rate/ETA progress in logs       |
 | Scheduler       | GitHub Actions    | Cron, no infra                              |
 | Package mgmt    | uv                | Fast, reproducible                          |
-| Testing         | pytest + ruff + basedpyright + coverage | 338 tests, 97% cov |
+| Testing         | pytest + ruff + basedpyright + coverage | 359 tests, 97% cov |
 | Storage         | Cloudflare R2     | S3-compatible, free 10 GB, pay after        |
 | Query           | DuckDB            | SQL over Parquet, no server                 |
 | Viz             | Streamlit + Plotly| (Future) interactive dashboard              |
@@ -155,6 +161,7 @@ flight-price-observatory/
 |   +-- raw/                #   final JSONL
 |   +-- db/                 #   transient SQLite state
 |   +-- logs/               #   run logs (gitignored)
+|   +-- silver/             #   Parquet output of `cli transform`
 |   +-- proxy_cache.json    #   proxy pool cache (gitignored)
 +-- docs/                   # architecture, design, data model, ADRs
 +-- tests/                  # mirrors collector/ module structure
