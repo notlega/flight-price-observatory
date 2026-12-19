@@ -52,10 +52,17 @@ def _load_env(env_path: Path) -> dict[str, str]:
 
 
 def make_connection(env_path: Path = _DEFAULT_ENV) -> Any:
-    """Open a DuckDB connection with the R2 secret registered from .env."""
+    """Open a DuckDB connection with the R2 secret registered from .env.
+
+    When the .env file is absent entirely, a plain connection is returned —
+    local/fixture mode (pair with GOLD_URL). A present-but-incomplete .env
+    stays a hard error so a typo'd key can't silently lose R2 reads.
+    """
     import duckdb
 
     env = _load_env(env_path)
+    if not env:
+        return duckdb.connect()
     missing = [k for k in _REQUIRED if not env.get(k)]
     if missing:
         raise SystemExit(f"error: missing .env keys: {', '.join(missing)}")
@@ -75,8 +82,19 @@ def make_connection(env_path: Path = _DEFAULT_ENV) -> Any:
 
 
 def gold_url(env_path: Path = _DEFAULT_ENV) -> str:
-    """Default gold glob URL from .env (s3://<bucket>/gold)."""
-    return f"s3://{_load_env(env_path)['R2_BUCKET']}/gold"
+    """Gold glob URL: GOLD_URL env override, else s3://<bucket>/gold from .env."""
+    import os
+
+    override = os.environ.get("GOLD_URL")
+    if override:
+        return override
+    bucket = _load_env(env_path).get("R2_BUCKET")
+    if not bucket:
+        raise SystemExit(
+            "error: no .env with R2_BUCKET and no GOLD_URL set "
+            "— cannot locate gold data",
+        )
+    return f"s3://{bucket}/gold"
 
 
 def _norm_airport(code: str) -> str:

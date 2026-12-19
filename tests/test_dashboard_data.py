@@ -309,3 +309,19 @@ def test_profile_history_nearest_within_tolerance(gold_root: str) -> None:
 
     far = profile_history(con, gold_root, "SIN", "KUL", date(2026, 12, 25), days=30)
     assert far is None
+
+
+def test_gold_url_env_override(monkeypatch, tmp_path) -> None:
+    """GOLD_URL env overrides the .env-derived s3 URL (fixture/local mode)."""
+    from dashboard.data import gold_url
+
+    monkeypatch.setenv("GOLD_URL", "/tmp/some/gold")
+    assert gold_url(tmp_path / "missing.env") == "/tmp/some/gold"
+
+
+def test_make_connection_without_env_file(tmp_path) -> None:
+    """Missing .env file -> plain connection (local mode), no SystemExit."""
+    from dashboard.data import make_connection
+
+    con = make_connection(tmp_path / "missing.env")
+    assert con.execute("SELECT 1").fetchone()[0] == 1

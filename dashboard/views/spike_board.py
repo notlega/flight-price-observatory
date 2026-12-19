@@ -16,14 +16,11 @@ def _():
 
     try:
         import dashboard.data as data
-
-        import_mode = "direct import"
     except ImportError:  # marimo kernel: ensure repo root is importable
         sys.path.insert(0, str(Path.cwd()))
         import dashboard.data as data
 
-        import_mode = "bootstrapped via Path.cwd()"
-    return Path, data, go, import_mode, mo, sys
+    return Path, data, go, mo, sys
 
 
 @app.cell
@@ -31,6 +28,29 @@ def _(data):
     con = data.make_connection()
     url = data.gold_url()
     return con, url
+
+
+@app.cell
+def _(mo):
+    mo.md(
+        "# 🚨 Spike board\n\n"
+        "*This page shows routes that suddenly got much more expensive than usual.*\n\n"
+        f"{mo.accordion({
+            '❓ New here? Click to see how to use this page': mo.md(
+                """
+1. **Read the box at the top** — it tells you how many trips got expensive
+   and which one is the worst right now.
+2. **The table lists each trip** — the higher the %, the more the price jumped
+   compared to what it used to be. 🔴 means the jump is extreme.
+3. **Use the slider** to decide how big a price jump you care about —
+   for example, slide it to 100 to only see prices that doubled.
+4. **See something you need?** If a trip you were planning shows up here,
+   it is probably better to book soon rather than wait.
+                """
+            ),
+        })}"
+    )
+    return ()
 
 
 @app.cell
@@ -49,29 +69,6 @@ def _(flagged_only, min_pct, mo):
 
 
 @app.cell
-def _(import_mode, mo):
-    mo.md(
-        f"# 🚨 Spike board\n\n"
-        f"*This page shows routes that suddenly got much more expensive than usual.*\n\n"
-        f"{mo.accordion({
-            '❓ New here? Click to see how to use this page': mo.md(
-                """
-1. **Read the box at the top** — it tells you how many routes got expensive
-   and which one is the worst right now.
-2. **The table lists each trip** — the higher the %, the more the price jumped
-   compared to what it used to be. 🔴 means the jump is extreme.
-3. **Use the slider** to decide how big a price jump you care about —
-   for example, slide it to 100 to only see prices that doubled.
-4. **See something you need?** If a trip you were planning shows up here,
-   it is probably better to book soon rather than wait.
-                """
-            ),
-        })}"
-    )
-    return ()
-
-
-@app.cell
 def _(con, data, flagged_only, min_pct, url):
     alerts = data.spike_alerts(
         con, url,
@@ -86,14 +83,19 @@ def _(alerts, mo):
     _flagged = [r for r in alerts if r[8] is True]
     if _flagged:
         _worst = max(_flagged, key=lambda r: r[7] or 0)
-        mo.callout(
-            f"⚠️ {len(_flagged)} route-dates flagged; worst: "
-            f"{_worst[0]} → {_worst[1]} departing {_worst[2]} "
-            f"at +{_worst[7]:.0f}% vs baseline",
-            kind="warn",
-        )
+        _summary = mo.hstack([
+            mo.callout(
+                f"⚠️ {len(_flagged)} trips flagged; worst: "
+                f"{_worst[0]} → {_worst[1]} departing {_worst[2]} "
+                f"at +{_worst[7]:.0f}% vs baseline",
+                kind="warn",
+            )
+        ], justify="start")
     else:
-        mo.callout("✅ Nothing flagged at this threshold.", kind="success")
+        _summary = mo.hstack([
+            mo.callout("✅ Nothing flagged at this threshold.", kind="success")
+        ], justify="start")
+    _summary
     return ()
 
 
@@ -112,13 +114,13 @@ def _(alerts, mo):
 
     _rows = [
         {
-            "route": f"{r[0]} → {r[1]}",
-            "dep_date": str(r[2]),
-            "severity": _sev(r[7], r[8]),
-            "current_median": float(r[3]),
-            "baseline_median": float(r[5]) if r[5] is not None else None,
-            "pct_vs_baseline": r[7],
-            "current_n_fares": r[4],
+            "Route": f"{r[0]} → {r[1]}",
+            "Departure": str(r[2]),
+            "Severity": _sev(r[7], r[8]),
+            "Current median": float(r[3]),
+            "Baseline median": float(r[5]) if r[5] is not None else None,
+            "+% vs baseline": f"+{r[7]:.0f}%" if r[7] is not None else None,
+            "Fares": r[4],
         }
         for r in alerts
     ]
@@ -132,20 +134,20 @@ def _(alerts, go, mo):
     _top = [r for r in alerts if r[7] is not None][:10]
     if _top:
         fig = go.Figure(go.Bar(
-            x=[f"{r[1]} {r[2]}" for r in _top],
+            x=[f"SIN→{r[1]} · {r[2]}" for r in _top],
             y=[float(r[7]) for r in _top],
             marker_color=["crimson" if r[8] else "gray" for r in _top],
             hovertemplate=(
                 "%{x}<br>current S$%{customdata[0]:.0f} vs baseline "
-                "S$%{customdata[1]:.0f} (+%{y}%)<extra></extra>"
+                "S$%{customdata[1]:.0f}<extra></extra>"
             ),
             customdata=[(float(r[3]), float(r[5])) for r in _top],
         ))
         fig.update_layout(
-            title="Top 10 cells by % above baseline",
-            xaxis_title="Route + departure",
-            yaxis_title="% vs baseline",
-            height=380,
+            title="Top 10 trips by % above baseline",
+            xaxis_title="Trip",
+            yaxis_title="% above baseline",
+            height=420,
         )
         bar_out = fig
     bar_out
