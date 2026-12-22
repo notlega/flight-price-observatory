@@ -55,8 +55,9 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 
 [lint.per-file-ignores]
 # marimo notebooks: cross-cell variable wiring reads as undefined (F821),
-# bare display expressions are the output idiom (B018), hover templates run long.
-"dashboard/views/*.py" = ["F821", "B018", "E501"]
+# bare display expressions are the output idiom (B018), hover templates run long,
+# display glyphs (❮) are intentional (RUF001).
+"dashboard/views/*.py" = ["F821", "B018", "E501", "RUF001"]
 
 [format]
 # Like Black, use double quotes for strings.

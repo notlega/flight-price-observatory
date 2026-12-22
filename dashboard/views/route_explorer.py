@@ -31,6 +31,17 @@ def _():
 
 
 @app.cell
+def _(mo):
+    mo.Html(
+        '<p style="font-size:14px;margin:0 0 -8px;">'
+        '<a href="/?file=home.py" style="color:#6366fa;">❮ Home</a>'
+        " &nbsp;·&nbsp; <strong>Route explorer</strong>"
+        ' &nbsp;·&nbsp; <a href="/?file=spike_board.py" style="color:#6366fa;">Spike board</a></p>'
+    )
+    return ()
+
+
+@app.cell
 def _(data):
     con = data.make_connection()
     url = data.gold_url()
