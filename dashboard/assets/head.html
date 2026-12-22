@@ -1,16 +1,6 @@
 <!-- Flight Price Observatory — run-mode head injection (marimo 0.26.1) -->
-<!-- Favicon + share tags + swap of marimo's hourglass running indicator.   -->
-<!-- The .running-app-icon selector is internal to marimo 0.26.1 (pinned);  -->
-<!-- re-check on any marimo upgrade. -->
+<!-- Favicon + share tags only. (An earlier hourglass→mark swap was
+     reverted at the owner's request — default marimo indicator restored.) -->
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20viewBox='0%200%2024%2024'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3E%3Ccircle%20cx='12'%20cy='12'%20r='9'%20stroke='%236366fa'%20stroke-width='2'/%3E%3Cpath%20d='M12%2012%20L18.95%209.47%20A7.4%207.4%200%200%200%2013.28%204.71%20Z'%20fill='%236366fa'%20opacity='0.85'/%3E%3C/svg%3E" />
 <meta property="og:title" content="Flight Price Observatory" />
 <meta property="og:description" content="An auditable fare-watcher for SIN departures — every number has a measured track record attached." />
-<style>
-  svg.running-app-icon { display: none; }
-  button:has(> svg.running-app-icon) {
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    background: url("data:image/svg+xml,%3Csvg%20viewBox='0%200%2024%2024'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3E%3Ccircle%20cx='12'%20cy='12'%20r='9'%20stroke='%236366fa'%20stroke-width='2'/%3E%3Cpath%20d='M12%2012%20L18.95%209.47%20A7.4%207.4%200%200%200%2013.28%204.71%20Z'%20fill='%236366fa'%20opacity='0.85'/%3E%3C/svg%3E") center / contain no-repeat;
-  }
-</style>

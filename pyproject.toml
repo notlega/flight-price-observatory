@@ -62,3 +62,6 @@ include = ["."]
 exclude = ["htmlcov", "storage", ".venv", "tests", "stubs", "scripts", "dashboard/views"]
 stubPath = "stubs"
 
+
+[tool.marimo.display]
+custom_css = ["dashboard/assets/gallery.css"]
