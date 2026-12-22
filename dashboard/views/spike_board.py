@@ -3,7 +3,7 @@
 import marimo
 
 __generated_with = "0.26.1"
-app = marimo.App(width="medium")
+app = marimo.App(width="medium", html_head_file="../assets/head.html")
 
 
 @app.cell
