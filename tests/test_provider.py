@@ -50,6 +50,7 @@ def test_fli_airport_patch_resolves_extra_codes():
 
 
 def test_fli_airport_patch_is_idempotent():
+    init()
     member = Airport["YIC"]
     init()
     assert Airport["YIC"] is member
