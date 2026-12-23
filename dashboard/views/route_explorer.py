@@ -34,9 +34,9 @@ def _():
 def _(mo):
     mo.Html(
         '<p style="font-size:14px;margin:0 0 -8px;">'
-        '<a href="/?file=home.py" style="color:#6366fa;">❮ Home</a>'
+        '<a href="/?file=home.py" style="color:#6366fa;display:inline-block;padding:12px 4px;line-height:20px;">❮ Home</a>'
         " &nbsp;·&nbsp; <strong>Route explorer</strong>"
-        ' &nbsp;·&nbsp; <a href="/?file=spike_board.py" style="color:#6366fa;">Spike board</a></p>'
+        ' &nbsp;·&nbsp; <a href="/?file=spike_board.py" style="color:#6366fa;display:inline-block;padding:12px 4px;line-height:20px;">Spike board</a></p>'
     )
     return ()
 
@@ -56,7 +56,10 @@ def _():
 
 @app.cell
 def _(con, data, mo, qp, url):
-    _pairs = data.list_routes(con, url)
+    try:
+        _pairs = data.list_routes(con, url)
+    except Exception:  # R2 unreachable — keep the frame; the callout below explains
+        _pairs = []
     _names = data.airport_names()
     _origins = sorted({o for o, _d in _pairs})
     _dests = sorted({d for _o, d in _pairs}, key=lambda c: _names.get(c, c))
@@ -92,15 +95,22 @@ def _(destination, origin):
 
 @app.cell
 def _(con, data, url):
-    fresh = data.data_freshness(con, url)
+    try:
+        fresh = data.data_freshness(con, url)
+    except Exception:  # header degrades; the failure callout below explains
+        fresh = None
     return (fresh,)
 
 
 @app.cell
 def _(con, data, route, url):
+    import contextlib
+
     opts = {"fare_types": [], "families": [], "dep_min": None, "dep_max": None}
     if all(route):
-        opts = data.route_options(con, url, *route)
+        # keep the controls alive when the archive is unreachable; callout below explains
+        with contextlib.suppress(Exception):
+            opts = data.route_options(con, url, *route)
     return (opts,)
 
 
@@ -155,6 +165,14 @@ def _(as_date, mo, opts, qp):
 @app.cell
 def _(fresh, mo, route):
     hdr_o, hdr_d = route
+    _prov = (
+        f"*data as of {fresh['latest']} · {fresh['n_cells']:,} prices collected*"
+        if fresh else ""
+    )
+    _title = (
+        f"✈️ Route explorer — {hdr_o} → {hdr_d}"
+        if all(route) else "✈️ Route explorer"
+    )
     explainer = mo.accordion({
         "❓ New here? Click to see how to use this page": mo.md(
             """
@@ -170,9 +188,9 @@ def _(fresh, mo, route):
             """
         ),
     })
+    _head = f"# {_title}\n\n" + (f"{_prov}\n\n" if _prov else "")
     mo.md(
-        f"# ✈️ Route explorer — {hdr_o} → {hdr_d}\n\n"
-        f"*data as of {fresh['latest']} · {fresh['n_cells']:,} prices collected*\n\n"
+        f"{_head}"
         f"{explainer}"
     )
     return ()
@@ -181,6 +199,29 @@ def _(fresh, mo, route):
 @app.cell
 def _(dep_date, destination, family, fare_type, mo, origin):
     mo.vstack([origin, destination, fare_type, family, dep_date])
+    return ()
+
+
+@app.cell
+def _(mo):
+    mo.md(
+        "*Numbers are fetched fresh from the archive on every visit — the first load takes about 20 seconds.*"
+    )
+    return ()
+
+
+@app.cell
+def _(fresh, mo):
+    _fail = (
+        mo.Html(
+            '<div role="alert" style="border-left:3px solid #dc143c;background:#fef2f2;'
+            'padding:10px 14px;border-radius:0 8px 8px 0;font-size:14px;color:#0f172a;">'
+            "⚠️ Couldn't reach the archive — the numbers on this page couldn't load. "
+            "Check your connection and refresh the page.</div>"
+        )
+        if fresh is None else None
+    )
+    _fail
     return ()
 
 
@@ -200,14 +241,23 @@ def _(as_date, con, data, dep_date, forecast_for_date, mo, route, url):
                 _p = f_rows[0]["drop_probability"] if f_rows else None
                 if _p is not None:
                     _pct = f"{_p:.0%}" if _p >= 0.01 else "<1%"
+                    _caveat = mo.md(
+                        "*experimental estimate — learned from 5 months of history*"
+                    )
                     badge = (
                         mo.callout(
-                            f"🌧️ {_pct} chance a cheaper fare appears",
+                            mo.vstack([
+                                mo.md(f"🌧️ {_pct} chance a cheaper fare appears"),
+                                _caveat,
+                            ]),
                             kind="warn",
                         )
                         if _p >= 0.5
                         else mo.callout(
-                            f"✅ {_pct} chance a cheaper fare appears",
+                            mo.vstack([
+                                mo.md(f"✅ {_pct} chance a cheaper fare appears"),
+                                _caveat,
+                            ]),
                             kind="info",
                         )
                     )
@@ -223,28 +273,28 @@ def _(as_date, con, data, dep_date, forecast_for_date, mo, route, url):
                     _delta = mo.md(f"▼ median S${-_d:.0f} lower than 7 days ago")
                 else:
                     _delta = mo.md("median flat vs 7 days ago")
-            _strip = mo.vstack([
-                mo.hstack([
-                    mo.stat(
-                        value=f"{_s['n_fares']:,}", label="fares (latest day)",
-                    ),
-                    mo.stat(
-                        value=f"S${float(_s['price_min']):.0f}", label="min fare",
-                    ),
-                ], justify="start"),
-                mo.hstack([
-                    mo.stat(
-                        value=f"S${float(_s['price_median']):.0f}",
-                        label="median fare",
-                    ),
-                    mo.stat(
-                        value=f"S${float(_s['price_p75']):.0f}", label="p75 fare",
-                    ),
-                ], justify="start"),
-            ])
+            def _stat(label, value):
+                return (
+                    '<div style="min-width:120px;">'
+                    f'<div style="font-size:12px;color:#64748b;margin-bottom:2px;">{label}</div>'
+                    f'<div style="font-size:24px;font-weight:600;color:#0f172a;'
+                    f'font-variant-numeric:tabular-nums;">{value}</div></div>'
+                )
+
+            _strip = mo.Html(
+                '<div style="display:grid;grid-template-columns:auto auto;'
+                'gap:14px 44px;justify-content:start;">'
+                + _stat("fares (latest day)", f"{_s['n_fares']:,}")
+                + _stat("min fare", f"S${float(_s['price_min']):.0f}")
+                + _stat("median fare", f"S${float(_s['price_median']):.0f}")
+                + _stat("p75 fare", f"S${float(_s['price_p75']):.0f}")
+                + "</div>"
+            )
             kpis = mo.vstack(
-                [_strip]
-                + [mo.hstack([b], justify="start") for b in (badge, _delta) if b]
+                [mo.hstack([b], justify="start") for b in (badge,) if b]
+                + [_strip]
+                + [mo.hstack([b], justify="start") for b in (_delta,) if b],
+                gap=0.15,
             )
         else:
             kpis = mo.md("*No fare data for this date — try another.*")
@@ -273,13 +323,15 @@ def _(con, data, dep_date, family, fare_type, go, mo, route, url):
             ),
         ))
         fig.update_layout(
-            title="When to book — median fare by lead-time bucket (7-day bands)",
             xaxis_title="Days before departure (bucket start)",
             yaxis_title="Median fare (SGD)",
             showlegend=False,
             height=420,
         )
-        curve_out = fig
+        curve_out = mo.vstack([
+            mo.md("**When to book** — median fare by lead-time bucket (7-day bands)"),
+            fig,
+        ])
     curve_out
     return (curve_out,)
 
@@ -336,7 +388,6 @@ def _(as_date, con, data, date, dep_date, forecast_for_date, go, mo, route, url)
                     customdata=[r["horizon"] for r in fc_rows],
                 ))
             fig2.update_layout(
-                title=f"Forward curve — {fc_o}→{fc_d} departing {_dep}",
                 xaxis_title="Search date",
                 yaxis_title="Fare (SGD)",
                 showlegend=False,
@@ -359,7 +410,10 @@ def _(as_date, con, data, date, dep_date, forecast_for_date, go, mo, route, url)
                     font={"color": "#ff7f0e", "size": 11}, showarrow=False,
                     xanchor="left", xshift=4,
                 )
-            forward_out = fig2
+            forward_out = mo.vstack([
+                mo.md(f"**Forward curve** — {fc_o}→{fc_d} departing {_dep}"),
+                fig2,
+            ])
     forward_out
     return (forward_out,)
 

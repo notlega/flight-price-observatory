@@ -36,19 +36,12 @@ def _(con, data, url):
         try:
             fresh = data.data_freshness(con, url)
             routes = data.list_routes(con, url)
-            # merge the leaked raw TPE name into its IATA code (silver-side quirk)
-            n_dest = len({
-                d if len(d) == 3 else data._EXTRA_NAME_TO_IATA.get(d, d)
-                for _o, d in routes
-            })
+            n_dest = len({d for _o, d in routes})
             worst = None
             alerts = data.spike_alerts(con, url, flagged_only=True)
             if alerts:
                 top = alerts[0]
-                dest = top[1]
-                # raw airport names leak from silver (TPE quirk); compact code for the strip
-                dest = dest if len(dest) == 3 else data._EXTRA_NAME_TO_IATA.get(dest, dest)
-                worst = (top[0], dest, top[2], top[7])
+                worst = (top[0], top[1], top[2], top[7])
             return {
                 "ok": True,
                 "latest": fresh["latest"],
@@ -159,9 +152,11 @@ def _(mo):
 @app.cell
 def _(mo):
     mo.md(
-        "*Fares are collected every few days and published as they land · predictions must "
+        '<p style="border-top:1px solid #e2e8f0;margin-top:40px;padding-top:14px;'
+        "font-size:14px;font-style:italic;color:#475569;\">"
+        "Fares are collected every few days and published as they land · predictions must "
         "beat a do-nothing baseline or they are not shown · live numbers load fresh from the "
-        "archive on every visit.*"
+        "archive on every visit.</p>"
     )
     return ()
 

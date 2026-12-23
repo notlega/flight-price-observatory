@@ -27,8 +27,8 @@ def _():
 def _(mo):
     mo.Html(
         '<p style="font-size:14px;margin:0 0 -8px;">'
-        '<a href="/?file=home.py" style="color:#6366fa;">❮ Home</a>'
-        ' &nbsp;·&nbsp; <a href="/?file=route_explorer.py" style="color:#6366fa;">Route explorer</a>'
+        '<a href="/?file=home.py" style="color:#6366fa;display:inline-block;padding:12px 4px;line-height:20px;">❮ Home</a>'
+        ' &nbsp;·&nbsp; <a href="/?file=route_explorer.py" style="color:#6366fa;display:inline-block;padding:12px 4px;line-height:20px;">Route explorer</a>'
         " &nbsp;·&nbsp; <strong>Spike board</strong></p>"
     )
     return ()
@@ -80,32 +80,55 @@ def _(flagged_only, min_pct, mo):
 
 
 @app.cell
-def _(con, data, flagged_only, min_pct, url):
-    alerts = data.spike_alerts(
-        con, url,
-        flagged_only=bool(flagged_only.value),
-        min_pct=min_pct.value,
+def _(mo):
+    mo.md(
+        "*Numbers are fetched fresh from the archive on every visit — the first load takes about 20 seconds.*"
     )
-    return (alerts,)
+    return ()
 
 
 @app.cell
-def _(alerts, mo):
-    _flagged = [r for r in alerts if r[8] is True]
-    if _flagged:
-        _worst = max(_flagged, key=lambda r: r[7] or 0)
+def _(con, data, flagged_only, min_pct, url):
+    data_ok = True
+    try:
+        alerts = data.spike_alerts(
+            con, url,
+            flagged_only=bool(flagged_only.value),
+            min_pct=min_pct.value,
+        )
+    except Exception:  # honest failure output below — run mode hides cell errors
+        data_ok = False
+        alerts = []
+    return alerts, data_ok
+
+
+@app.cell
+def _(alerts, data_ok, mo):
+    if not data_ok:
         _summary = mo.hstack([
-            mo.callout(
-                f"⚠️ {len(_flagged)} trips flagged; worst: "
-                f"{_worst[0]} → {_worst[1]} departing {_worst[2]} "
-                f"at +{_worst[7]:.0f}% vs baseline",
-                kind="warn",
+            mo.Html(
+                '<div role="alert" style="border-left:3px solid #dc143c;background:#fef2f2;'
+                'padding:10px 14px;border-radius:0 8px 8px 0;font-size:14px;color:#0f172a;">'
+                "⚠️ Couldn't reach the archive — the numbers on this page couldn't load. "
+                "Check your connection and refresh the page.</div>"
             )
         ], justify="start")
     else:
-        _summary = mo.hstack([
-            mo.callout("✅ Nothing flagged at this threshold.", kind="success")
-        ], justify="start")
+        _flagged = [r for r in alerts if r[8] is True]
+        if _flagged:
+            _worst = max(_flagged, key=lambda r: r[7] or 0)
+            _summary = mo.hstack([
+                mo.callout(
+                    f"⚠️ {len(_flagged)} trips flagged; worst: "
+                    f"{_worst[0]} → {_worst[1]} departing {_worst[2]} "
+                    f"at +{_worst[7]:.0f}% vs baseline",
+                    kind="warn",
+                )
+            ], justify="start")
+        else:
+            _summary = mo.hstack([
+                mo.callout("✅ Nothing flagged at this threshold.", kind="success")
+            ], justify="start")
     _summary
     return ()
 
@@ -155,12 +178,14 @@ def _(alerts, go, mo):
             customdata=[(float(r[3]), float(r[5])) for r in _top],
         ))
         fig.update_layout(
-            title="Top 10 trips by % above baseline",
             xaxis_title="Trip",
             yaxis_title="% above baseline",
             height=420,
         )
-        bar_out = fig
+        bar_out = mo.vstack([
+            mo.md("**Top 10 trips** by % above baseline"),
+            fig,
+        ])
     bar_out
     return (bar_out,)
 
