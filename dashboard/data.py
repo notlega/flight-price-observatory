@@ -250,6 +250,12 @@ def spike_alerts(
                baseline_median, baseline_n_fares, pct_vs_baseline, flagged
         FROM read_parquet('{_sql_literal(gold_url)}/price_spike_warning/**/*.parquet')
         WHERE {' AND '.join(where)}
-        ORDER BY pct_vs_baseline DESC NULLS LAST
+        ORDER BY pct_vs_baseline DESC NULLS LAST, destination, dep_date
     """).fetchall()
-    return cast(list[SpikeRow], [tuple(r) for r in rows])
+    return cast(
+        list[SpikeRow],
+        [
+            (_norm_airport(o), _norm_airport(d), dep, cur, n_cur, base, n_base, pct, fl)
+            for o, d, dep, cur, n_cur, base, n_base, pct, fl in rows
+        ],
+    )

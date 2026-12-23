@@ -278,6 +278,46 @@ def test_spike_alerts_all_when_unfiltered(gold_root: str) -> None:
     assert len(spike_alerts(con, gold_root)) == 4
 
 
+def test_spike_alerts_normalizes_leaked_names(tmp_path: Path) -> None:
+    """Raw airport names leaking from silver (TPE quirk) normalize to IATA."""
+    from dashboard.data import spike_alerts
+
+    _write_table(
+        tmp_path, "price_spike_warning", _SPIKE_COLS,
+        [
+            _spike_row(
+                "Taiwan Taoyuan International Airport",
+                "2026-12-08", "1424.00", "582.50", 144.5, True,
+            ),
+            _spike_row("KUL", "2026-12-06", "1163.00", "444.00", 161.9, True),
+        ],
+    )
+    con = duckdb.connect()
+    alerts = spike_alerts(con, str(tmp_path))
+    assert [r[1] for r in alerts] == ["KUL", "TPE"]  # hottest first, TPE normalized
+
+
+def test_spike_alerts_ties_deterministic(tmp_path: Path) -> None:
+    """Equal pct -> stable order: destination, then dep_date, both ascending."""
+    from dashboard.data import spike_alerts
+
+    _write_table(
+        tmp_path, "price_spike_warning", _SPIKE_COLS,
+        [
+            _spike_row("BKI", "2026-12-10", "900.00", "500.00", 80.0, False),
+            _spike_row("KUL", "2026-12-08", "900.00", "500.00", 80.0, False),
+            _spike_row("BKI", "2026-12-08", "900.00", "500.00", 80.0, False),
+        ],
+    )
+    con = duckdb.connect()
+    alerts = spike_alerts(con, str(tmp_path))
+    assert [(r[1], r[2]) for r in alerts] == [
+        ("BKI", date(2026, 12, 8)),
+        ("BKI", date(2026, 12, 10)),
+        ("KUL", date(2026, 12, 8)),
+    ]
+
+
 def test_data_freshness(gold_root: str) -> None:
     """Freshness: latest search date + cell count for the display line."""
     from dashboard.data import data_freshness
