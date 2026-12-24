@@ -10,24 +10,26 @@ def _level_frame(rows: int = 60) -> pd.DataFrame:
     """Tiny level dataset with a learnable pattern + realistic nulls."""
     recs = []
     for i in range(rows):
-        recs.append({
-            "origin": "SIN",
-            "destination": "KUL" if i % 2 == 0 else "BKK",
-            "dep_date": date(2026, 12, 25),
-            "search_date": date(2026, 11, 1) + pd.Timedelta(days=i),
-            "lead_days": 60 - i,
-            "horizon": 7,
-            "price_min": 100.0 + i * 0.5,
-            "min_fare_so_far": 100.0,
-            "pct_above_floor": (i * 0.5) / 100.0,
-            "slope_7d": 0.5 if i else None,
-            "days_since_floor": i,
-            "n_fares": 50,
-            "n_offers": 80,
-            "price_p25": 150.0,
-            "price_p75": 300.0,
-            "y_level": 100.0 + i * 0.6,
-        })
+        recs.append(
+            {
+                "origin": "SIN",
+                "destination": "KUL" if i % 2 == 0 else "BKK",
+                "dep_date": date(2026, 12, 25),
+                "search_date": date(2026, 11, 1) + pd.Timedelta(days=i),
+                "lead_days": 60 - i,
+                "horizon": 7,
+                "price_min": 100.0 + i * 0.5,
+                "min_fare_so_far": 100.0,
+                "pct_above_floor": (i * 0.5) / 100.0,
+                "slope_7d": 0.5 if i else None,
+                "days_since_floor": i,
+                "n_fares": 50,
+                "n_offers": 80,
+                "price_p25": 150.0,
+                "price_p75": 300.0,
+                "y_level": 100.0 + i * 0.6,
+            }
+        )
     return pd.DataFrame(recs)
 
 
@@ -75,24 +77,26 @@ def _drop_frame(rows: int = 60) -> pd.DataFrame:
     """Tiny drop dataset with a learnable pattern."""
     recs = []
     for i in range(rows):
-        recs.append({
-            "origin": "SIN",
-            "destination": "KUL" if i % 2 == 0 else "BKK",
-            "dep_date": date(2026, 12, 6),
-            "search_date": date(2026, 11, 1) + pd.Timedelta(days=i),
-            "lead_days": 40 - i,
-            "horizon": 0,  # dummy: B predicts at t, not t+h; kept for matrix parity
-            "price_min": 200.0 - i,
-            "min_fare_so_far": 200.0 - i,
-            "pct_above_floor": 0.0,
-            "slope_7d": -1.0 if i else None,
-            "days_since_floor": 0,
-            "n_fares": 50,
-            "n_offers": 80,
-            "price_p25": 150.0,
-            "price_p75": 300.0,
-            "y_drop": 1 if i < rows // 2 else 0,
-        })
+        recs.append(
+            {
+                "origin": "SIN",
+                "destination": "KUL" if i % 2 == 0 else "BKK",
+                "dep_date": date(2026, 12, 6),
+                "search_date": date(2026, 11, 1) + pd.Timedelta(days=i),
+                "lead_days": 40 - i,
+                "horizon": 0,  # dummy: B predicts at t, not t+h; kept for matrix parity
+                "price_min": 200.0 - i,
+                "min_fare_so_far": 200.0 - i,
+                "pct_above_floor": 0.0,
+                "slope_7d": -1.0 if i else None,
+                "days_since_floor": 0,
+                "n_fares": 50,
+                "n_offers": 80,
+                "price_p25": 150.0,
+                "price_p75": 300.0,
+                "y_drop": 1 if i < rows // 2 else 0,
+            }
+        )
     return pd.DataFrame(recs)
 
 

@@ -17,7 +17,10 @@ _PROFILE_COLS = (
 
 
 def _write_table(
-    tmp_path: Path, table: str, columns_sql: str, rows: list[tuple],
+    tmp_path: Path,
+    table: str,
+    columns_sql: str,
+    rows: list[tuple],
 ) -> Path:
     """Write one gold-shaped table under tmp_path/<table>/ (gold root layout)."""
     table_dir = tmp_path / table
@@ -36,8 +39,12 @@ def _write_table(
 
 
 def _profile_row(
-    origin: str, destination: str, *, price_median: str = "597.00",
-    dep_date: date | None = None, search_date: date | None = None,
+    origin: str,
+    destination: str,
+    *,
+    price_median: str = "597.00",
+    dep_date: date | None = None,
+    search_date: date | None = None,
 ) -> tuple:
     """One route_daily_profile row with realistic defaults."""
     return (
@@ -68,21 +75,47 @@ _FORWARD_COLS = (
 
 
 def _forward_row(
-    origin: str, destination: str, dep: date, search: date,
-    price_min: str, floor: str, n_fares: int,
+    origin: str,
+    destination: str,
+    dep: date,
+    search: date,
+    price_min: str,
+    floor: str,
+    n_fares: int,
 ) -> tuple:
     """One forward_curve row."""
-    return (origin, destination, dep, search,
-            Decimal(price_min), Decimal(floor), n_fares)
+    return (
+        origin,
+        destination,
+        dep,
+        search,
+        Decimal(price_min),
+        Decimal(floor),
+        n_fares,
+    )
 
 
 def _lead_row(
-    origin: str, destination: str, family: str, fare_type: str,
-    lead_bucket: int, n_fares: int, n_runs: int, price_median: str,
+    origin: str,
+    destination: str,
+    family: str,
+    fare_type: str,
+    lead_bucket: int,
+    n_fares: int,
+    n_runs: int,
+    price_median: str,
 ) -> tuple:
     """One lead_time_curve row."""
-    return (origin, destination, family, fare_type, lead_bucket,
-            n_fares, n_runs, Decimal(price_median))
+    return (
+        origin,
+        destination,
+        family,
+        fare_type,
+        lead_bucket,
+        n_fares,
+        n_runs,
+        Decimal(price_median),
+    )
 
 
 @pytest.fixture
@@ -106,14 +139,42 @@ def gold_root(tmp_path: Path) -> str:
         "forward_curve",
         _FORWARD_COLS,
         [
-            _forward_row("SIN", "KUL", date(2026, 12, 25), date(2026, 12, 4),
-                         "150.00", "150.00", 2),
-            _forward_row("SIN", "KUL", date(2026, 12, 25), date(2026, 12, 5),
-                         "120.00", "120.00", 3),
-            _forward_row("SIN", "KUL", date(2026, 12, 25), date(2026, 12, 6),
-                         "180.00", "120.00", 1),
-            _forward_row("SIN", "TPE", date(2026, 12, 25), date(2026, 12, 6),
-                         "500.00", "500.00", 9),
+            _forward_row(
+                "SIN",
+                "KUL",
+                date(2026, 12, 25),
+                date(2026, 12, 4),
+                "150.00",
+                "150.00",
+                2,
+            ),
+            _forward_row(
+                "SIN",
+                "KUL",
+                date(2026, 12, 25),
+                date(2026, 12, 5),
+                "120.00",
+                "120.00",
+                3,
+            ),
+            _forward_row(
+                "SIN",
+                "KUL",
+                date(2026, 12, 25),
+                date(2026, 12, 6),
+                "180.00",
+                "120.00",
+                1,
+            ),
+            _forward_row(
+                "SIN",
+                "TPE",
+                date(2026, 12, 25),
+                date(2026, 12, 6),
+                "500.00",
+                "500.00",
+                9,
+            ),
         ],
     )
     _write_table(
@@ -227,9 +288,13 @@ def test_profile_summary_latest_day(gold_root: str) -> None:
     s = profile_summary(con, gold_root, "SIN", "KUL", date(2026, 12, 25))
     assert s == {
         "search_date": date(2026, 12, 6),
-        "n_offers": 105, "n_fares": 75, "n_runs": 1,
-        "price_min": Decimal("114.00"), "price_p25": Decimal("300.00"),
-        "price_median": Decimal("597.00"), "price_p75": Decimal("900.00"),
+        "n_offers": 105,
+        "n_fares": 75,
+        "n_runs": 1,
+        "price_min": Decimal("114.00"),
+        "price_p25": Decimal("300.00"),
+        "price_median": Decimal("597.00"),
+        "price_p75": Decimal("900.00"),
         "price_max": Decimal("4300.00"),
     }
 
@@ -244,12 +309,25 @@ _SPIKE_COLS = (
 
 
 def _spike_row(
-    destination: str, dep: str, current: str, baseline: str,
-    pct: float, flagged: bool,
+    destination: str,
+    dep: str,
+    current: str,
+    baseline: str,
+    pct: float,
+    flagged: bool,
 ) -> tuple:
     """One price_spike_warning row (origin always SIN)."""
-    return ("SIN", destination, date.fromisoformat(dep), Decimal(current),
-            30, Decimal(baseline), 32508, pct, flagged)
+    return (
+        "SIN",
+        destination,
+        date.fromisoformat(dep),
+        Decimal(current),
+        30,
+        Decimal(baseline),
+        32508,
+        pct,
+        flagged,
+    )
 
 
 def test_spike_alerts_flagged_only(gold_root: str) -> None:
@@ -284,11 +362,17 @@ def test_spike_alerts_normalizes_leaked_names(tmp_path: Path) -> None:
     from dashboard.data import spike_alerts
 
     _write_table(
-        tmp_path, "price_spike_warning", _SPIKE_COLS,
+        tmp_path,
+        "price_spike_warning",
+        _SPIKE_COLS,
         [
             _spike_row(
                 "Taiwan Taoyuan International Airport",
-                "2026-12-08", "1424.00", "582.50", 144.5, True,
+                "2026-12-08",
+                "1424.00",
+                "582.50",
+                144.5,
+                True,
             ),
             _spike_row("KUL", "2026-12-06", "1163.00", "444.00", 161.9, True),
         ],
@@ -303,7 +387,9 @@ def test_spike_alerts_ties_deterministic(tmp_path: Path) -> None:
     from dashboard.data import spike_alerts
 
     _write_table(
-        tmp_path, "price_spike_warning", _SPIKE_COLS,
+        tmp_path,
+        "price_spike_warning",
+        _SPIKE_COLS,
         [
             _spike_row("BKI", "2026-12-10", "900.00", "500.00", 80.0, False),
             _spike_row("KUL", "2026-12-08", "900.00", "500.00", 80.0, False),
@@ -370,7 +456,8 @@ def test_make_connection_local_mode_requires_gold_url(monkeypatch, tmp_path) -> 
 
 
 def test_make_connection_missing_env_fails_without_gold_url(
-    monkeypatch, tmp_path,
+    monkeypatch,
+    tmp_path,
 ) -> None:
     """Missing .env and no GOLD_URL -> SystemExit asking for credentials."""
     from dashboard.data import make_connection

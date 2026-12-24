@@ -25,7 +25,9 @@ def _sql_literal(value: str) -> str:
 
 
 def load_snapshots(
-    con: Any, gold_url: str, data_end: date | None = None,
+    con: Any,
+    gold_url: str,
+    data_end: date | None = None,
 ) -> pd.DataFrame:
     """One row per (route, dep_date, search_date) with window features.
 
@@ -93,19 +95,38 @@ def load_snapshots(
         ORDER BY l.destination, l.dep_date, l.search_date
     """).fetchall()
     cols = [
-        "origin", "destination", "dep_date", "search_date", "lead_days",
-        "price_min", "min_fare_so_far", "n_fares", "pct_above_floor",
-        "slope_7d", "days_since_floor", "n_offers", "price_p25", "price_p75",
+        "origin",
+        "destination",
+        "dep_date",
+        "search_date",
+        "lead_days",
+        "price_min",
+        "min_fare_so_far",
+        "n_fares",
+        "pct_above_floor",
+        "slope_7d",
+        "days_since_floor",
+        "n_offers",
+        "price_p25",
+        "price_p75",
     ]
     snaps = pd.DataFrame(rows, columns=cols)
-    for col in ("price_min", "min_fare_so_far", "pct_above_floor",
-                "price_p25", "price_p75"):
+    for col in (
+        "price_min",
+        "min_fare_so_far",
+        "pct_above_floor",
+        "price_p25",
+        "price_p75",
+    ):
         snaps[col] = snaps[col].astype(float)
     return snaps
 
 
 def _level_labels(
-    con: Any, gold_url: str, snaps: pd.DataFrame, horizons: list[int],
+    con: Any,
+    gold_url: str,
+    snaps: pd.DataFrame,
+    horizons: list[int],
 ) -> tuple[pd.DataFrame, int]:
     """Attach y_level per (snapshot, horizon): min fare nearest t+h (±3d).
 
@@ -116,7 +137,8 @@ def _level_labels(
     by_key: dict[tuple[str, str, date], list[tuple[date, float]]] = {}
     for rec in snaps.to_dict("records"):
         by_key.setdefault(
-            (rec["origin"], rec["destination"], rec["dep_date"]), [],
+            (rec["origin"], rec["destination"], rec["dep_date"]),
+            [],
         ).append((rec["search_date"], float(rec["price_min"])))
 
     rows: list[dict[str, Any]] = []
@@ -144,7 +166,9 @@ def _level_labels(
 
 
 def build_level_dataset(
-    con: Any, gold_url: str, horizons: list[int],
+    con: Any,
+    gold_url: str,
+    horizons: list[int],
 ) -> tuple[pd.DataFrame, int]:
     """Head-A dataset: features + median-fare label per (snapshot, horizon)."""
     snaps = load_snapshots(con, gold_url)
@@ -152,7 +176,9 @@ def build_level_dataset(
 
 
 def build_drop_dataset(
-    con: Any, gold_url: str, drop_threshold: float = 0.0,
+    con: Any,
+    gold_url: str,
+    drop_threshold: float = 0.0,
 ) -> pd.DataFrame:
     """Head-B dataset: does a price lower than today's appear after t?
 
@@ -161,9 +187,13 @@ def build_drop_dataset(
     are unknowable and dropped (counted upstream via dataset size). Curves
     count only when matured (dep passed or searched to near-departure).
     """
-    snaps = load_snapshots(con, gold_url).sort_values(
-        ["origin", "destination", "dep_date", "search_date"],
-    ).reset_index(drop=True)
+    snaps = (
+        load_snapshots(con, gold_url)
+        .sort_values(
+            ["origin", "destination", "dep_date", "search_date"],
+        )
+        .reset_index(drop=True)
+    )
     grp = snaps.groupby(["origin", "destination", "dep_date"], sort=False)
     snaps["future_min"] = grp["price_min"].transform(
         lambda s: s.iloc[::-1].cummin().iloc[::-1].shift(-1)
@@ -186,9 +216,14 @@ def build_drop_dataset(
     snaps = snaps.copy()
     keys = cast(
         "list[tuple[str, str, date]]",
-        list(zip(
-            snaps["origin"], snaps["destination"], snaps["dep_date"], strict=True,
-        )),
+        list(
+            zip(
+                snaps["origin"],
+                snaps["destination"],
+                snaps["dep_date"],
+                strict=True,
+            )
+        ),
     )
     prices = [float(p) for p in snaps["price_min"].tolist()]
     fmins = [None if pd.isna(f) else float(f) for f in snaps["future_min"].tolist()]

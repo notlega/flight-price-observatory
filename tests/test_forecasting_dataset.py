@@ -21,21 +21,45 @@ _PROFILE_COLS = (
 
 
 def _fc(
-    destination: str, dep: str, search: str, price: str, floor: str,
+    destination: str,
+    dep: str,
+    search: str,
+    price: str,
+    floor: str,
 ) -> tuple:
     """One forward_curve row (origin always SIN)."""
-    return ("SIN", destination, date.fromisoformat(dep),
-            date.fromisoformat(search), Decimal(price), Decimal(floor), 30)
+    return (
+        "SIN",
+        destination,
+        date.fromisoformat(dep),
+        date.fromisoformat(search),
+        Decimal(price),
+        Decimal(floor),
+        30,
+    )
 
 
 def _prof(
-    destination: str, dep: str, search: str, median: str,
+    destination: str,
+    dep: str,
+    search: str,
+    median: str,
 ) -> tuple:
     """One route_daily_profile row (KPI columns fixed)."""
-    return ("SIN", destination, date.fromisoformat(dep),
-            date.fromisoformat(search), 100, 50, 1,
-            Decimal("100.00"), Decimal("200.00"), Decimal(median),
-            Decimal("400.00"), Decimal("900.00"))
+    return (
+        "SIN",
+        destination,
+        date.fromisoformat(dep),
+        date.fromisoformat(search),
+        100,
+        50,
+        1,
+        Decimal("100.00"),
+        Decimal("200.00"),
+        Decimal(median),
+        Decimal("400.00"),
+        Decimal("900.00"),
+    )
 
 
 def _write(tmp_path: Path, table: str, columns_sql: str, rows: list[tuple]) -> None:
@@ -55,27 +79,37 @@ def _write(tmp_path: Path, table: str, columns_sql: str, rows: list[tuple]) -> N
 @pytest.fixture
 def gold_root(tmp_path: Path) -> str:
     """One matured curve (KUL-short), one immatured (KUL), one immatured far (BKK)."""
-    _write(tmp_path, "forward_curve", _FORWARD_COLS, [
-        # KUL dep 12-25: curve 12-01..12-11 (floor drops at 12-04, rises after)
-        _fc("KUL", "2026-12-25", "2026-12-01", "150.00", "150.00"),
-        _fc("KUL", "2026-12-25", "2026-12-04", "120.00", "120.00"),
-        _fc("KUL", "2026-12-25", "2026-12-08", "130.00", "120.00"),
-        _fc("KUL", "2026-12-25", "2026-12-11", "140.00", "120.00"),
-        # KUL-short dep 12-06: searched up to lead 0 -> matured
-        _fc("KUL", "2026-12-06", "2026-12-01", "200.00", "200.00"),
-        _fc("KUL", "2026-12-06", "2026-12-04", "180.00", "180.00"),
-        _fc("KUL", "2026-12-06", "2026-12-06", "150.00", "150.00"),
-        # BKK dep 2027-06-01: single far-future search -> immatured
-        _fc("BKK", "2027-06-01", "2026-12-01", "300.00", "300.00"),
-    ])
-    _write(tmp_path, "route_daily_profile", _PROFILE_COLS, [
-        _prof("KUL", "2026-12-25", "2026-12-04", "300.00"),
-        _prof("KUL", "2026-12-25", "2026-12-07", "280.00"),
-        _prof("KUL", "2026-12-25", "2026-12-11", "310.00"),
-        _prof("KUL", "2026-12-25", "2026-12-14", "320.00"),
-        _prof("KUL", "2026-12-06", "2026-12-04", "250.00"),
-        _prof("BKK", "2027-06-01", "2026-12-01", "350.00"),
-    ])
+    _write(
+        tmp_path,
+        "forward_curve",
+        _FORWARD_COLS,
+        [
+            # KUL dep 12-25: curve 12-01..12-11 (floor drops at 12-04, rises after)
+            _fc("KUL", "2026-12-25", "2026-12-01", "150.00", "150.00"),
+            _fc("KUL", "2026-12-25", "2026-12-04", "120.00", "120.00"),
+            _fc("KUL", "2026-12-25", "2026-12-08", "130.00", "120.00"),
+            _fc("KUL", "2026-12-25", "2026-12-11", "140.00", "120.00"),
+            # KUL-short dep 12-06: searched up to lead 0 -> matured
+            _fc("KUL", "2026-12-06", "2026-12-01", "200.00", "200.00"),
+            _fc("KUL", "2026-12-06", "2026-12-04", "180.00", "180.00"),
+            _fc("KUL", "2026-12-06", "2026-12-06", "150.00", "150.00"),
+            # BKK dep 2027-06-01: single far-future search -> immatured
+            _fc("BKK", "2027-06-01", "2026-12-01", "300.00", "300.00"),
+        ],
+    )
+    _write(
+        tmp_path,
+        "route_daily_profile",
+        _PROFILE_COLS,
+        [
+            _prof("KUL", "2026-12-25", "2026-12-04", "300.00"),
+            _prof("KUL", "2026-12-25", "2026-12-07", "280.00"),
+            _prof("KUL", "2026-12-25", "2026-12-11", "310.00"),
+            _prof("KUL", "2026-12-25", "2026-12-14", "320.00"),
+            _prof("KUL", "2026-12-06", "2026-12-04", "250.00"),
+            _prof("BKK", "2027-06-01", "2026-12-01", "350.00"),
+        ],
+    )
     return tmp_path.as_posix()
 
 
@@ -186,8 +220,16 @@ def test_leakage_audit(gold_root: str) -> None:
     t = date(2026, 12, 8)
     truncated = load_snapshots(con, gold_root, data_end=t)
 
-    cols = ["origin", "destination", "dep_date", "price_min", "min_fare_so_far",
-            "pct_above_floor", "slope_7d", "days_since_floor"]
+    cols = [
+        "origin",
+        "destination",
+        "dep_date",
+        "price_min",
+        "min_fare_so_far",
+        "pct_above_floor",
+        "slope_7d",
+        "days_since_floor",
+    ]
     base = full[full["search_date"] == t][cols].reset_index(drop=True)
     recut = truncated[truncated["search_date"] == t][cols].reset_index(drop=True)
     base["search_date"] = t

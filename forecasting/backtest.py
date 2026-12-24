@@ -13,7 +13,9 @@ import pandas as pd
 
 
 def walk_forward(
-    df: pd.DataFrame, initial_train_days: int, step_days: int,
+    df: pd.DataFrame,
+    initial_train_days: int,
+    step_days: int,
 ) -> Iterator[tuple[pd.DataFrame, pd.DataFrame]]:
     """Yield (train, test) frames.
 
@@ -56,8 +58,13 @@ def drop_confusion(y_true: Any, y_pred: Any) -> dict[str, float]:
     precision = tp / (tp + fp) if tp + fp else 0.0
     recall = tp / (tp + fn) if tp + fn else 0.0
     return {
-        "tp": float(tp), "fp": float(fp), "tn": float(tn), "fn": float(fn),
-        "precision": precision, "recall": recall, "n": float(len(pairs)),
+        "tp": float(tp),
+        "fp": float(fp),
+        "tn": float(tn),
+        "fn": float(fn),
+        "precision": precision,
+        "recall": recall,
+        "n": float(len(pairs)),
     }
 
 

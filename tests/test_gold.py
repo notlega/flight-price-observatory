@@ -91,11 +91,20 @@ def silver_parquet(tmp_path: Path) -> str:
         # excluded: unpriced offer
         _row(price=None, price_present=False, itinerary_id="D"),
         # kept: RETURN direction (X→SIN)
-        _row(origin="KUL", destination="SIN", price="200.00",
-             direction="RETURN", itinerary_id="E"),
+        _row(
+            origin="KUL",
+            destination="SIN",
+            price="200.00",
+            direction="RETURN",
+            itinerary_id="E",
+        ),
         # kept: ROUND_TRIP direction with return_date → fare_type round_trip
-        _row(price="300.00", direction="ROUND_TRIP", return_date="2026-08-30",
-             itinerary_id="F"),
+        _row(
+            price="300.00",
+            direction="ROUND_TRIP",
+            return_date="2026-08-30",
+            itinerary_id="F",
+        ),
         # kept: backfill era (run_ts before scheduled start)
         _row(price="150.00", run_ts="20260712_000000", itinerary_id="G"),
     ]
@@ -203,13 +212,26 @@ def profile_parquet(tmp_path: Path) -> str:
         _row(price=None, price_present=False, itinerary_id="D"),  # offer, not fare
         _row(price="150.00", run_ts="20260712_000000", itinerary_id="G"),
         # RETURN + ROUND_TRIP directions must not enter the profile
-        _row(origin="KUL", destination="SIN", price="200.00",
-             direction="RETURN", itinerary_id="E"),
-        _row(price="300.00", direction="ROUND_TRIP", return_date="2026-08-30",
-             itinerary_id="F"),
+        _row(
+            origin="KUL",
+            destination="SIN",
+            price="200.00",
+            direction="RETURN",
+            itinerary_id="E",
+        ),
+        _row(
+            price="300.00",
+            direction="ROUND_TRIP",
+            return_date="2026-08-30",
+            itinerary_id="F",
+        ),
         # day 2: separate search_date -> separate profile row
-        _row(price="120.00", run_ts="20260821_040000", searched="2026-08-21 04:00:00",
-             itinerary_id="H"),
+        _row(
+            price="120.00",
+            run_ts="20260821_040000",
+            searched="2026-08-21 04:00:00",
+            itinerary_id="H",
+        ),
     ]
     con.executemany(
         "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -232,33 +254,49 @@ def _profile_rows(source: str, columns: str = "*") -> list[tuple]:
 
 def test_route_daily_profile_exact_values(profile_parquet: str) -> None:
     """Day-1 cell: exact offer/fare/run counts and percentiles from known fares."""
-    rows = _profile_rows(profile_parquet, columns="""origin, destination, dep_date,
+    rows = _profile_rows(
+        profile_parquet,
+        columns="""origin, destination, dep_date,
         search_date, n_offers, n_fares, n_runs, price_min, price_p25,
-        price_median, price_p75, price_max""")
+        price_median, price_p75, price_max""",
+    )
     day1 = [r for r in rows if r[3].isoformat() == "2026-08-20"]
-    assert day1 == [(
-        "SIN", "KUL",
-        date(2026, 8, 25),
-        date(2026, 8, 20),
-        5,   # offers: A + dupA + USD C + unpriced D + G
-        2,   # fares: A (100) + G (150)
-        2,   # runs: 20260820 + 20260712
-        Decimal("100.00"), Decimal("112.50"), Decimal("125.00"),
-        Decimal("137.50"), Decimal("150.00"),
-    )]
+    assert day1 == [
+        (
+            "SIN",
+            "KUL",
+            date(2026, 8, 25),
+            date(2026, 8, 20),
+            5,  # offers: A + dupA + USD C + unpriced D + G
+            2,  # fares: A (100) + G (150)
+            2,  # runs: 20260820 + 20260712
+            Decimal("100.00"),
+            Decimal("112.50"),
+            Decimal("125.00"),
+            Decimal("137.50"),
+            Decimal("150.00"),
+        )
+    ]
 
 
 def test_route_daily_profile_splits_by_search_date(profile_parquet: str) -> None:
     """Day 2 is its own cell with its own stats."""
-    rows = _profile_rows(profile_parquet, columns="""origin, destination, dep_date,
-        search_date, n_fares, price_median""")
+    rows = _profile_rows(
+        profile_parquet,
+        columns="""origin, destination, dep_date,
+        search_date, n_fares, price_median""",
+    )
     day2 = [r for r in rows if r[3].isoformat() == "2026-08-21"]
-    assert day2 == [(
-        "SIN", "KUL",
-        date(2026, 8, 25),
-        date(2026, 8, 21),
-        1, Decimal("120.00"),
-    )]
+    assert day2 == [
+        (
+            "SIN",
+            "KUL",
+            date(2026, 8, 25),
+            date(2026, 8, 21),
+            1,
+            Decimal("120.00"),
+        )
+    ]
 
 
 def test_route_daily_profile_excludes_return_and_roundtrip(
@@ -296,14 +334,31 @@ def share_parquet(tmp_path: Path) -> str:
         _row(price="120.00", airline="SQ", stops=1, itinerary_id="J"),
         _row(price="180.00", airline="AK", stops=1, itinerary_id="K"),
         # day-2 cell: single AK fare with 2 stops
-        _row(price="120.00", airline="AK", stops=2,
-             run_ts="20260821_040000", searched="2026-08-21 04:00:00",
-             itinerary_id="H"),
+        _row(
+            price="120.00",
+            airline="AK",
+            stops=2,
+            run_ts="20260821_040000",
+            searched="2026-08-21 04:00:00",
+            itinerary_id="H",
+        ),
         # excluded directions with their own airlines - must not appear
-        _row(origin="KUL", destination="SIN", price="200.00",
-             direction="RETURN", airline="XX", itinerary_id="E"),
-        _row(price="300.00", direction="ROUND_TRIP", return_date="2026-08-30",
-             airline="YY", stops=9, itinerary_id="F"),
+        _row(
+            origin="KUL",
+            destination="SIN",
+            price="200.00",
+            direction="RETURN",
+            airline="XX",
+            itinerary_id="E",
+        ),
+        _row(
+            price="300.00",
+            direction="ROUND_TRIP",
+            return_date="2026-08-30",
+            airline="YY",
+            stops=9,
+            itinerary_id="F",
+        ),
     ]
     con.executemany(
         "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -329,8 +384,9 @@ def _side_rows(source: str, builder: str, columns: str) -> list[tuple]:
 
 def test_airline_share_counts_and_shares(share_parquet: str) -> None:
     """Day-1: SQ 3/4 = 0.75, AK 1/4 = 0.25, OUTBOUND fares only."""
-    rows = _side_rows(share_parquet, "airline_share_sql",
-                      "search_date, airline, n_flights, share")
+    rows = _side_rows(
+        share_parquet, "airline_share_sql", "search_date, airline, n_flights, share"
+    )
     day1 = sorted(r for r in rows if r[0].isoformat() == "2026-08-20")
     assert day1 == [
         (date(2026, 8, 20), "AK", 1, 0.25),
@@ -340,16 +396,18 @@ def test_airline_share_counts_and_shares(share_parquet: str) -> None:
 
 def test_airline_share_single_airline_day(share_parquet: str) -> None:
     """Day-2: one AK fare -> share 1.0."""
-    rows = _side_rows(share_parquet, "airline_share_sql",
-                      "search_date, airline, n_flights, share")
+    rows = _side_rows(
+        share_parquet, "airline_share_sql", "search_date, airline, n_flights, share"
+    )
     day2 = [r for r in rows if r[0].isoformat() == "2026-08-21"]
     assert day2 == [(date(2026, 8, 21), "AK", 1, 1.0)]
 
 
 def test_stops_distribution(share_parquet: str) -> None:
     """Day-1: stops 0 and 1 at 0.5 each; day-2: stops 2 at 1.0."""
-    rows = _side_rows(share_parquet, "stops_distribution_sql",
-                      "search_date, stops, n_flights, share")
+    rows = _side_rows(
+        share_parquet, "stops_distribution_sql", "search_date, stops, n_flights, share"
+    )
     day1 = sorted(r for r in rows if r[0].isoformat() == "2026-08-20")
     assert day1 == [
         (date(2026, 8, 20), 0, 2, 0.5),
@@ -397,8 +455,14 @@ def lead_parquet(tmp_path: Path) -> str:
         _row(price="250.00", run_ts="20260901_040000", lead_days=13, itinerary_id="B2"),
         _row(price="300.00", run_ts="20260901_040000", lead_days=150, itinerary_id="C"),
         # R1 round-trip fare, same lead band as B/B2 but split by fare_type
-        _row(price="350.00", run_ts="20260901_040000", lead_days=10,
-             direction="ROUND_TRIP", return_date="2026-09-11", itinerary_id="B3"),
+        _row(
+            price="350.00",
+            run_ts="20260901_040000",
+            lead_days=10,
+            direction="ROUND_TRIP",
+            return_date="2026-09-11",
+            itinerary_id="B3",
+        ),
         # R2 'w90' (max lead 80)
         _row(price="400.00", run_ts="20260902_040000", lead_days=3, itinerary_id="D"),
         _row(price="410.00", run_ts="20260902_040000", lead_days=80, itinerary_id="D2"),
@@ -453,9 +517,7 @@ def test_lead_curve_splits_fare_type(lead_parquet: str) -> None:
     rows = _lead_rows(
         lead_parquet, columns="family, fare_type, lead_bucket, price_median"
     )
-    assert rows and ("full", "round_trip", 1) in {
-        (r[0], r[1], r[2]) for r in rows
-    }
+    assert rows and ("full", "round_trip", 1) in {(r[0], r[1], r[2]) for r in rows}
     by_key = {(r[0], r[1], r[2]): r[3] for r in rows}
     assert by_key[("full", "round_trip", 1)] == Decimal("350.00")
 
@@ -492,21 +554,48 @@ def forward_parquet(tmp_path: Path) -> str:
     )
     rows = [
         # cell SIN->KUL dep 2026-08-25: daily mins 150 -> 120 -> 180 (rises)
-        _row(price="150.00", run_ts="20260820_040000",
-             searched="2026-08-20 04:00:00", itinerary_id="A"),
-        _row(price="120.00", run_ts="20260821_040000",
-             searched="2026-08-21 04:00:00", itinerary_id="B"),
-        _row(price="180.00", run_ts="20260822_040000",
-             searched="2026-08-22 04:00:00", itinerary_id="C"),
+        _row(
+            price="150.00",
+            run_ts="20260820_040000",
+            searched="2026-08-20 04:00:00",
+            itinerary_id="A",
+        ),
+        _row(
+            price="120.00",
+            run_ts="20260821_040000",
+            searched="2026-08-21 04:00:00",
+            itinerary_id="B",
+        ),
+        _row(
+            price="180.00",
+            run_ts="20260822_040000",
+            searched="2026-08-22 04:00:00",
+            itinerary_id="C",
+        ),
         # cell SIN->KUL dep 2026-08-30: independent running min
-        _row(price="90.00", run_ts="20260820_040000", dep_date="2026-08-30",
-             searched="2026-08-20 04:00:00", itinerary_id="D"),
-        _row(price="95.00", run_ts="20260821_040000", dep_date="2026-08-30",
-             searched="2026-08-21 04:00:00", itinerary_id="E"),
+        _row(
+            price="90.00",
+            run_ts="20260820_040000",
+            dep_date="2026-08-30",
+            searched="2026-08-20 04:00:00",
+            itinerary_id="D",
+        ),
+        _row(
+            price="95.00",
+            run_ts="20260821_040000",
+            dep_date="2026-08-30",
+            searched="2026-08-21 04:00:00",
+            itinerary_id="E",
+        ),
         # ROUND_TRIP must be excluded
-        _row(price="300.00", run_ts="20260821_040000",
-             searched="2026-08-21 04:00:00", direction="ROUND_TRIP",
-             return_date="2026-08-31", itinerary_id="F"),
+        _row(
+            price="300.00",
+            run_ts="20260821_040000",
+            searched="2026-08-21 04:00:00",
+            direction="ROUND_TRIP",
+            return_date="2026-08-31",
+            itinerary_id="F",
+        ),
     ]
     con.executemany(
         "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -522,9 +611,7 @@ def _forward_rows(source: str, columns: str = "*") -> list[tuple]:
 
     con = duckdb.connect()
     con.execute(base_view_sql(source))
-    return con.execute(
-        f"SELECT {columns} FROM ({forward_curve_sql()})"
-    ).fetchall()
+    return con.execute(f"SELECT {columns} FROM ({forward_curve_sql()})").fetchall()
 
 
 def test_forward_curve_running_min(forward_parquet: str) -> None:
@@ -557,8 +644,10 @@ def test_forward_curve_partitioned_by_dep_date(forward_parquet: str) -> None:
 def test_forward_curve_excludes_roundtrip(forward_parquet: str) -> None:
     """No round-trip fares in the curve."""
     rows = _forward_rows(forward_parquet, columns="origin, destination, dep_date")
-    assert all(r[2].isoformat() == "2026-08-25" or r[2].isoformat() == "2026-08-30"
-               for r in rows)
+    assert all(
+        r[2].isoformat() == "2026-08-25" or r[2].isoformat() == "2026-08-30"
+        for r in rows
+    )
     assert len(rows) == 5  # 3 + 2 daily cells, round-trip dropped
 
 
@@ -585,31 +674,81 @@ def spike_parquet(tmp_path: Path) -> str:
     rows = [
         # A: dep Sat 2026-09-05 (week Mon 08-31). Baseline 3 fares [90,100,110]
         # -> median 100; eval-day fare 200 -> +100% -> flagged True.
-        _row(price="90.00", run_ts="20260820_040000", dep_date="2026-09-01",
-             searched="2026-08-20 04:00:00", itinerary_id="A0"),
-        _row(price="100.00", run_ts="20260820_040000", dep_date="2026-09-05",
-             searched="2026-08-20 04:00:00", itinerary_id="A1"),
-        _row(price="110.00", run_ts="20260820_040000", dep_date="2026-09-05",
-             searched="2026-08-20 04:00:00", itinerary_id="A2"),
-        _row(price="200.00", run_ts="20260822_040000", dep_date="2026-09-05",
-             searched="2026-08-22 04:00:00", itinerary_id="A3"),
+        _row(
+            price="90.00",
+            run_ts="20260820_040000",
+            dep_date="2026-09-01",
+            searched="2026-08-20 04:00:00",
+            itinerary_id="A0",
+        ),
+        _row(
+            price="100.00",
+            run_ts="20260820_040000",
+            dep_date="2026-09-05",
+            searched="2026-08-20 04:00:00",
+            itinerary_id="A1",
+        ),
+        _row(
+            price="110.00",
+            run_ts="20260820_040000",
+            dep_date="2026-09-05",
+            searched="2026-08-20 04:00:00",
+            itinerary_id="A2",
+        ),
+        _row(
+            price="200.00",
+            run_ts="20260822_040000",
+            dep_date="2026-09-05",
+            searched="2026-08-22 04:00:00",
+            itinerary_id="A3",
+        ),
         # B: dep Fri 2026-09-11 (week Mon 09-07, isolated from A's week).
         # Baseline [100,100] median 100; eval 102 -> +2% -> flagged False.
-        _row(price="100.00", run_ts="20260820_040000", dep_date="2026-09-11",
-             searched="2026-08-20 04:00:00", itinerary_id="B1"),
-        _row(price="100.00", run_ts="20260820_040000", dep_date="2026-09-11",
-             searched="2026-08-20 04:00:00", itinerary_id="B2"),
-        _row(price="102.00", run_ts="20260822_040000", dep_date="2026-09-11",
-             searched="2026-08-22 04:00:00", itinerary_id="B3"),
+        _row(
+            price="100.00",
+            run_ts="20260820_040000",
+            dep_date="2026-09-11",
+            searched="2026-08-20 04:00:00",
+            itinerary_id="B1",
+        ),
+        _row(
+            price="100.00",
+            run_ts="20260820_040000",
+            dep_date="2026-09-11",
+            searched="2026-08-20 04:00:00",
+            itinerary_id="B2",
+        ),
+        _row(
+            price="102.00",
+            run_ts="20260822_040000",
+            dep_date="2026-09-11",
+            searched="2026-08-22 04:00:00",
+            itinerary_id="B3",
+        ),
         # C: dep 2026-09-18, eval day only -> no baseline -> flagged NULL.
-        _row(price="150.00", run_ts="20260822_040000", dep_date="2026-09-18",
-             searched="2026-08-22 04:00:00", itinerary_id="C1"),
+        _row(
+            price="150.00",
+            run_ts="20260822_040000",
+            dep_date="2026-09-18",
+            searched="2026-08-22 04:00:00",
+            itinerary_id="C1",
+        ),
         # D: dep 2026-09-25, single baseline fare (thin) -> flagged NULL,
         # pct still reported.
-        _row(price="99.00", run_ts="20260820_040000", dep_date="2026-09-24",
-             searched="2026-08-20 04:00:00", itinerary_id="D1"),
-        _row(price="150.00", run_ts="20260822_040000", dep_date="2026-09-25",
-             searched="2026-08-22 04:00:00", itinerary_id="D2"),
+        _row(
+            price="99.00",
+            run_ts="20260820_040000",
+            dep_date="2026-09-24",
+            searched="2026-08-20 04:00:00",
+            itinerary_id="D1",
+        ),
+        _row(
+            price="150.00",
+            run_ts="20260822_040000",
+            dep_date="2026-09-25",
+            searched="2026-08-22 04:00:00",
+            itinerary_id="D2",
+        ),
     ]
     con.executemany(
         "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -629,6 +768,7 @@ def _spike_rows(source: str) -> list[tuple]:
         threshold_pct=25.0, min_current_fares=1, min_baseline_fares=2
     )
     return con.execute(f"SELECT * FROM ({sql})").fetchall()
+
 
 def test_spike_flagged_when_above_threshold(spike_parquet: str) -> None:
     """Cell A: baseline median 100 vs current 200 -> +100% -> flagged True."""

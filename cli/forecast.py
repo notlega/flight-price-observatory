@@ -23,25 +23,32 @@ def configure_parser(
 ) -> None:
     """Register the ``forecast`` subcommand on ``subparsers``."""
     p = subparsers.add_parser(
-        "forecast", help="Train forecast models or predict a route-date fare",
+        "forecast",
+        help="Train forecast models or predict a route-date fare",
     )
     p.add_argument(
-        "--train", action="store_true",
+        "--train",
+        action="store_true",
         help="Fit both heads on all data and write artifacts",
     )
     p.add_argument(
-        "--predict", action="store_true",
+        "--predict",
+        action="store_true",
         help="Predict fares for one route-date from stored artifacts",
     )
     p.add_argument("--origin", type=str, default="SIN")
     p.add_argument("--destination", type=str, default=None)
     p.add_argument("--dep-date", type=str, default=None, help="YYYY-MM-DD")
     p.add_argument(
-        "--input", type=str, default=DEFAULT_GOLD_DIR,
+        "--input",
+        type=str,
+        default=DEFAULT_GOLD_DIR,
         help=f"Gold Parquet directory (default: {DEFAULT_GOLD_DIR})",
     )
     p.add_argument(
-        "--models-dir", type=str, default=DEFAULT_MODELS_DIR,
+        "--models-dir",
+        type=str,
+        default=DEFAULT_MODELS_DIR,
         help=f"Artifacts directory (default: {DEFAULT_MODELS_DIR})",
     )
     p.set_defaults(func=run)
@@ -62,7 +69,10 @@ def run(args: argparse.Namespace) -> None:
         from forecasting.train import train_models
 
         meta = train_models(
-            con, url, args.models_dir, horizons=list(DEFAULT_HORIZONS),
+            con,
+            url,
+            args.models_dir,
+            horizons=list(DEFAULT_HORIZONS),
         )
         print(f"Trained on data through {meta['train_end']}")
         print(f"Artifacts: {args.models_dir}")
@@ -78,8 +88,12 @@ def run(args: argparse.Namespace) -> None:
     from forecasting.predict import forecast_for_date
 
     rows = forecast_for_date(
-        con, url, args.models_dir,
-        args.origin, args.destination, date.fromisoformat(args.dep_date),
+        con,
+        url,
+        args.models_dir,
+        args.origin,
+        args.destination,
+        date.fromisoformat(args.dep_date),
     )
     if not rows:
         print(f"No data for {args.origin}->{args.destination} {args.dep_date}")

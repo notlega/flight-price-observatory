@@ -62,7 +62,8 @@ def _(con, data, mo, qp, url):
         _pairs = []
     _choice = data.route_choice(_pairs, data.airport_names())
     origin = mo.ui.dropdown(
-        options=_choice["origin_options"], label="Departure",
+        options=_choice["origin_options"],
+        label="Departure",
         value=data.pick_option_value(
             _choice["origin_options"],
             qp.get("from") or data.DEFAULT_ORIGIN,
@@ -70,7 +71,8 @@ def _(con, data, mo, qp, url):
         on_change=lambda v: qp.set("from", v),
     )
     destination = mo.ui.dropdown(
-        options=_choice["destination_options"], label="Destination",
+        options=_choice["destination_options"],
+        label="Destination",
         value=data.pick_option_value(
             _choice["destination_options"],
             qp.get("to") or data.DEFAULT_DESTINATION,
@@ -113,12 +115,14 @@ def _(data, mo, opts, qp):
     _fare_opts = {data.FARE_TYPE_LABELS[f]: f for f in opts["fare_types"]}
     _fam_opts = {data.FAMILY_LABELS[f]: f for f in opts["families"]}
     fare_type = mo.ui.dropdown(
-        options=_fare_opts, label="Fare type",
+        options=_fare_opts,
+        label="Fare type",
         value=data.pick_option_value(_fare_opts, qp.get("fare")),
         on_change=lambda v: qp.set("fare", v),
     )
     family = mo.ui.dropdown(
-        options=_fam_opts, label="Data coverage",
+        options=_fam_opts,
+        label="Data coverage",
         value=data.pick_option_value(_fam_opts, qp.get("family")),
         on_change=lambda v: qp.set("family", v),
     )
@@ -146,15 +150,16 @@ def _(fresh, mo, route):
     hdr_o, hdr_d = route
     _prov = (
         f"*data as of {fresh['latest']} · {fresh['n_cells']:,} prices collected*"
-        if fresh else ""
+        if fresh
+        else ""
     )
     _title = (
-        f"✈️ Route explorer — {hdr_o} → {hdr_d}"
-        if all(route) else "✈️ Route explorer"
+        f"✈️ Route explorer — {hdr_o} → {hdr_d}" if all(route) else "✈️ Route explorer"
     )
-    explainer = mo.accordion({
-        "❓ New here? Click to see how to use this page": mo.md(
-            """
+    explainer = mo.accordion(
+        {
+            "❓ New here? Click to see how to use this page": mo.md(
+                """
 1. **Pick where you're going** — choose your departure and destination airports.
 2. **Pick your travel date** — use the calendar under the selectors.
 3. **Look at the price cards** — they show what tickets cost today for that trip.
@@ -165,13 +170,11 @@ def _(fresh, mo, route):
    before the trip* tickets are usually cheapest, and the second one shows whether
    the price for *your* date has been going up or down since we started watching it.
             """
-        ),
-    })
-    _head = f"# {_title}\n\n" + (f"{_prov}\n\n" if _prov else "")
-    mo.md(
-        f"{_head}"
-        f"{explainer}"
+            ),
+        }
     )
+    _head = f"# {_title}\n\n" + (f"{_prov}\n\n" if _prov else "")
+    mo.md(f"{_head}{explainer}")
     return ()
 
 
@@ -198,7 +201,8 @@ def _(fresh, mo):
             "⚠️ Couldn't reach the archive — the numbers on this page couldn't load. "
             "Check your connection and refresh the page.</div>"
         )
-        if fresh is None else None
+        if fresh is None
+        else None
     )
     _fail
     return ()
@@ -215,17 +219,24 @@ def _(as_date, con, data, dep_date, forecast_for_date, mo, route, url):
             badge = ""
             try:
                 f_rows = forecast_for_date(
-                    con, url, data.MODELS_DIR, kpi_o, kpi_d, _dep,
+                    con,
+                    url,
+                    data.MODELS_DIR,
+                    kpi_o,
+                    kpi_d,
+                    _dep,
                 )
                 _badge = data.drop_badge(
                     f_rows[0]["drop_probability"] if f_rows else None,
                 )
                 badge = (
                     mo.callout(
-                        mo.vstack([
-                            mo.md(_badge[0]),
-                            mo.md(data.EXPERIMENTAL_CAVEAT),
-                        ]),
+                        mo.vstack(
+                            [
+                                mo.md(_badge[0]),
+                                mo.md(data.EXPERIMENTAL_CAVEAT),
+                            ]
+                        ),
                         kind=_badge[1],
                     )
                     if _badge
@@ -236,9 +247,12 @@ def _(as_date, con, data, dep_date, forecast_for_date, mo, route, url):
             _delta = ""
             _prev = data.profile_history(con, url, kpi_o, kpi_d, _dep, days=7)
             if _prev:
-                _delta = mo.md(data.median_delta_line(
-                    _s["price_median"], _prev["price_median"],
-                ))
+                _delta = mo.md(
+                    data.median_delta_line(
+                        _s["price_median"],
+                        _prev["price_median"],
+                    )
+                )
             kpis = mo.vstack(
                 [mo.hstack([b], justify="start") for b in (badge,) if b]
                 + [mo.Html(data.kpi_strip_html(_s))]
@@ -258,10 +272,14 @@ def _(con, data, dep_date, family, fare_type, figures, mo, route, url):
         uc_o, uc_d = route
         curve = data.lead_curve(con, url, uc_o, uc_d, family.value, fare_type.value)
         fig = figures.lead_curve_figure(curve)
-        curve_out = mo.vstack([
-            mo.md("**When to book** — median fare by lead-time bucket (7-day bands)"),
-            fig,
-        ])
+        curve_out = mo.vstack(
+            [
+                mo.md(
+                    "**When to book** — median fare by lead-time bucket (7-day bands)"
+                ),
+                fig,
+            ]
+        )
     curve_out
     return (curve_out,)
 
@@ -275,21 +293,27 @@ def _(as_date, con, data, dep_date, figures, forecast_for_date, mo, route, url):
         path = data.forward_curve(con, url, fc_o, fc_d, _dep)
         if not path:
             forward_out = mo.md(
-                f"*No fare data for {fc_o}→{fc_d} departing {_dep} — "
-                "try another date.*"
+                f"*No fare data for {fc_o}→{fc_d} departing {_dep} — try another date.*"
             )
         else:
             try:
                 fc_rows = forecast_for_date(
-                    con, url, data.MODELS_DIR, fc_o, fc_d, _dep,
+                    con,
+                    url,
+                    data.MODELS_DIR,
+                    fc_o,
+                    fc_d,
+                    _dep,
                 )
             except FileNotFoundError:
                 fc_rows = []  # models not trained yet — overlay omitted
             fig2 = figures.forward_curve_figure(path, fc_rows)
-            forward_out = mo.vstack([
-                mo.md(f"**Forward curve** — {fc_o}→{fc_d} departing {_dep}"),
-                fig2,
-            ])
+            forward_out = mo.vstack(
+                [
+                    mo.md(f"**Forward curve** — {fc_o}→{fc_d} departing {_dep}"),
+                    fig2,
+                ]
+            )
     forward_out
     return (forward_out,)
 

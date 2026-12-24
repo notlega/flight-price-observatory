@@ -65,7 +65,8 @@ def fit_level_model(train: pd.DataFrame) -> Any:
     X = feature_matrix(train)
     y = train["y_level"].astype(float)
     model = HistGradientBoostingRegressor(
-        random_state=SEED, categorical_features="from_dtype",
+        random_state=SEED,
+        categorical_features="from_dtype",
     )
     model.fit(X, y)  # pyright: ignore[reportUnknownMemberType]
     return model
@@ -81,7 +82,8 @@ def fit_drop_model(train: pd.DataFrame) -> Any:
     X = feature_matrix(train)
     y = train["y_drop"].astype(int)
     model = HistGradientBoostingClassifier(
-        random_state=SEED, categorical_features="from_dtype",
+        random_state=SEED,
+        categorical_features="from_dtype",
     )
     model.fit(X, y)  # pyright: ignore[reportUnknownMemberType]
     return model

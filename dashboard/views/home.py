@@ -49,7 +49,9 @@ def _(con, data, url):
                 "n_dest": n_dest,
                 "worst": worst,
             }
-        except Exception as exc:  # R2 unreachable / schema change — say so, show no numbers
+        except (
+            Exception
+        ) as exc:  # R2 unreachable / schema change — say so, show no numbers
             return {"ok": False, "error": str(exc)}
 
     proof = _load_proof()
@@ -92,14 +94,14 @@ def _(mo, proof):
             _line += f" · worst spike now: {_o} → {_d} +{_pct:.0f}% departing {_dep}"
         _strip = mo.Html(
             '<p aria-live="polite" style="font-size:14px;color:#0f172a;background:#f1f5f9;'
-            'border-left:3px solid #6366fa;padding:10px 14px;border-radius:0 8px 8px 0;'
+            "border-left:3px solid #6366fa;padding:10px 14px;border-radius:0 8px 8px 0;"
             'margin:22px 0 0;">'
             f"{_line}</p>"
         )
     else:
         _strip = mo.Html(
             '<p aria-live="polite" style="font-size:14px;color:#0f172a;background:#f1f5f9;'
-            'border-left:3px solid #dc143c;padding:10px 14px;border-radius:0 8px 8px 0;'
+            "border-left:3px solid #dc143c;padding:10px 14px;border-radius:0 8px 8px 0;"
             'margin:22px 0 0;">'
             "⚠️ Couldn't reach the archive just now — live numbers are unavailable. "
             "Please try again shortly.</p>"
@@ -153,7 +155,7 @@ def _(mo):
 def _(mo):
     mo.md(
         '<p style="border-top:1px solid #e2e8f0;margin-top:40px;padding-top:14px;'
-        "font-size:14px;font-style:italic;color:#475569;\">"
+        'font-size:14px;font-style:italic;color:#475569;">'
         "Fares are collected every few days and published as they land · predictions must "
         "beat a do-nothing baseline or they are not shown · live numbers load fresh from the "
         "archive on every visit.</p>"

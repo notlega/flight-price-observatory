@@ -9,12 +9,14 @@ import pytest
 def _day_frame(days: int) -> pd.DataFrame:
     """One row per day: search_date + price_min = day number (1-based)."""
     start = date(2026, 12, 1)
-    return pd.DataFrame({
-        "search_date": [start + timedelta(days=i) for i in range(days)],
-        "price_min": [float(i + 1) for i in range(days)],
-        "y_level": [float(i + 2) for i in range(days)],
-        "y_drop": [i % 2 for i in range(days)],
-    })
+    return pd.DataFrame(
+        {
+            "search_date": [start + timedelta(days=i) for i in range(days)],
+            "price_min": [float(i + 1) for i in range(days)],
+            "y_level": [float(i + 2) for i in range(days)],
+            "y_drop": [i % 2 for i in range(days)],
+        }
+    )
 
 
 def test_walk_forward_boundaries() -> None:
@@ -62,7 +64,8 @@ def test_level_metrics() -> None:
     from forecasting.backtest import level_metrics
 
     m = level_metrics(
-        y_true=[100.0, 200.0, 200.0], y_pred=[110.0, 180.0, 200.0],
+        y_true=[100.0, 200.0, 200.0],
+        y_pred=[110.0, 180.0, 200.0],
     )
     assert m["mae"] == pytest.approx(10.0)
     assert m["mape"] == pytest.approx((0.10 + 0.10 + 0.0) / 3, abs=1e-9)

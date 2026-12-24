@@ -34,45 +34,73 @@ def _write(tmp_path: Path, table: str, columns_sql: str, rows: list[tuple]) -> N
 
 
 def _fc(dep: str, search: str, price: str) -> tuple:
-    return ("SIN", "KUL", date.fromisoformat(dep), date.fromisoformat(search),
-            Decimal(price), Decimal(price), 30)
+    return (
+        "SIN",
+        "KUL",
+        date.fromisoformat(dep),
+        date.fromisoformat(search),
+        Decimal(price),
+        Decimal(price),
+        30,
+    )
 
 
 def _prof(dep: str, search: str, median: str) -> tuple:
-    return ("SIN", "KUL", date.fromisoformat(dep), date.fromisoformat(search),
-            100, 50, 1, Decimal("100.00"), Decimal("150.00"), Decimal(median),
-            Decimal("300.00"), Decimal("800.00"))
+    return (
+        "SIN",
+        "KUL",
+        date.fromisoformat(dep),
+        date.fromisoformat(search),
+        100,
+        50,
+        1,
+        Decimal("100.00"),
+        Decimal("150.00"),
+        Decimal(median),
+        Decimal("300.00"),
+        Decimal("800.00"),
+    )
 
 
 @pytest.fixture
 def gold_root(tmp_path: Path) -> str:
     """Two curves: one matured (dep passed), one future dep — both predictable."""
-    _write(tmp_path, "forward_curve", _FORWARD_COLS, [
-        # matured curve, dep 12-06: gentle linear rise 100..122 over 12 days
-        _fc("2026-12-06", "2026-11-25", "100.00"),
-        _fc("2026-12-06", "2026-11-28", "103.00"),
-        _fc("2026-12-06", "2026-12-01", "106.00"),
-        _fc("2026-12-06", "2026-12-04", "109.00"),
-        _fc("2026-12-06", "2026-12-06", "112.00"),
-        # future curve, dep 2027-01-06: searched 11-25..12-06 (latest = 12-06)
-        _fc("2027-01-06", "2026-11-25", "150.00"),
-        _fc("2027-01-06", "2026-11-28", "152.00"),
-        _fc("2027-01-06", "2026-12-01", "154.00"),
-        _fc("2027-01-06", "2026-12-04", "156.00"),
-        _fc("2027-01-06", "2026-12-06", "158.00"),
-    ])
-    _write(tmp_path, "route_daily_profile", _PROFILE_COLS, [
-        _prof("2026-12-06", "2026-11-25", "120.00"),
-        _prof("2026-12-06", "2026-11-28", "123.00"),
-        _prof("2026-12-06", "2026-12-01", "126.00"),
-        _prof("2026-12-06", "2026-12-04", "129.00"),
-        _prof("2026-12-06", "2026-12-06", "132.00"),
-        _prof("2027-01-06", "2026-11-25", "180.00"),
-        _prof("2027-01-06", "2026-11-28", "182.00"),
-        _prof("2027-01-06", "2026-12-01", "184.00"),
-        _prof("2027-01-06", "2026-12-04", "186.00"),
-        _prof("2027-01-06", "2026-12-06", "188.00"),
-    ])
+    _write(
+        tmp_path,
+        "forward_curve",
+        _FORWARD_COLS,
+        [
+            # matured curve, dep 12-06: gentle linear rise 100..122 over 12 days
+            _fc("2026-12-06", "2026-11-25", "100.00"),
+            _fc("2026-12-06", "2026-11-28", "103.00"),
+            _fc("2026-12-06", "2026-12-01", "106.00"),
+            _fc("2026-12-06", "2026-12-04", "109.00"),
+            _fc("2026-12-06", "2026-12-06", "112.00"),
+            # future curve, dep 2027-01-06: searched 11-25..12-06 (latest = 12-06)
+            _fc("2027-01-06", "2026-11-25", "150.00"),
+            _fc("2027-01-06", "2026-11-28", "152.00"),
+            _fc("2027-01-06", "2026-12-01", "154.00"),
+            _fc("2027-01-06", "2026-12-04", "156.00"),
+            _fc("2027-01-06", "2026-12-06", "158.00"),
+        ],
+    )
+    _write(
+        tmp_path,
+        "route_daily_profile",
+        _PROFILE_COLS,
+        [
+            _prof("2026-12-06", "2026-11-25", "120.00"),
+            _prof("2026-12-06", "2026-11-28", "123.00"),
+            _prof("2026-12-06", "2026-12-01", "126.00"),
+            _prof("2026-12-06", "2026-12-04", "129.00"),
+            _prof("2026-12-06", "2026-12-06", "132.00"),
+            _prof("2027-01-06", "2026-11-25", "180.00"),
+            _prof("2027-01-06", "2026-11-28", "182.00"),
+            _prof("2027-01-06", "2026-12-01", "184.00"),
+            _prof("2027-01-06", "2026-12-04", "186.00"),
+            _prof("2027-01-06", "2026-12-06", "188.00"),
+        ],
+    )
     return tmp_path.as_posix()
 
 
@@ -102,13 +130,25 @@ def test_predict_output_schema(gold_root: str, tmp_path: Path) -> None:
     train_models(con, gold_root, str(out), horizons=[7, 14])
 
     rows = forecast_for_date(
-        con, gold_root, str(out), "SIN", "KUL", date(2027, 1, 6),
+        con,
+        gold_root,
+        str(out),
+        "SIN",
+        "KUL",
+        date(2027, 1, 6),
     )
     assert rows, "no predictions for a live route-date"
     for r in rows:
         assert set(r) == {
-            "origin", "destination", "dep_date", "search_date", "horizon",
-            "predicted_min_fare", "naive_min_fare", "drop_probability", "source",
+            "origin",
+            "destination",
+            "dep_date",
+            "search_date",
+            "horizon",
+            "predicted_min_fare",
+            "naive_min_fare",
+            "drop_probability",
+            "source",
         }
         assert r["horizon"] in (7, 14)
         assert r["source"] in ("model", "naive")
@@ -127,7 +167,12 @@ def test_predict_h7_naive_equals_current_price(gold_root: str, tmp_path: Path) -
     out = tmp_path / "models"
     train_models(con, gold_root, str(out), horizons=[7])
     rows = forecast_for_date(
-        con, gold_root, str(out), "SIN", "KUL", date(2027, 1, 6),
+        con,
+        gold_root,
+        str(out),
+        "SIN",
+        "KUL",
+        date(2027, 1, 6),
     )
     h7 = next(r for r in rows if r["horizon"] == 7)
     assert h7["predicted_min_fare"] == pytest.approx(158.0)  # latest price_min

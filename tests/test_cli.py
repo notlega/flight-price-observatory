@@ -231,12 +231,13 @@ def test_publish_gold_tier_uploads_to_gold_prefix(monkeypatch, tmp_path, capsys)
     monkeypatch.setattr(publish_mod, "_r2_client", lambda: FakeClient())
     monkeypatch.setenv("R2_BUCKET", "bucket")
     assert publish_mod._DEFAULT_INPUTS["gold"] == "storage/gold"
-    publish_mod.run(
-        argparse.Namespace(input=str(tmp_path), tier="gold")
-    )
+    publish_mod.run(argparse.Namespace(input=str(tmp_path), tier="gold"))
     assert uploaded == [
-        (str(tmp_path / "route_daily_profile" / "a.parquet"), "bucket",
-         "gold/route_daily_profile/a.parquet"),
+        (
+            str(tmp_path / "route_daily_profile" / "a.parquet"),
+            "bucket",
+            "gold/route_daily_profile/a.parquet",
+        ),
     ]
     assert "s3://bucket/gold/" in capsys.readouterr().out
 
@@ -277,8 +278,17 @@ def test_main_dispatch_routes_to_forecast_run(monkeypatch):
     monkeypatch.setattr(
         sys,
         "argv",
-        ["obs", "forecast", "--predict", "--origin", "SIN",
-         "--destination", "KUL", "--dep-date", "2027-01-06"],
+        [
+            "obs",
+            "forecast",
+            "--predict",
+            "--origin",
+            "SIN",
+            "--destination",
+            "KUL",
+            "--dep-date",
+            "2027-01-06",
+        ],
     )
     mainmod.main()
     assert fake.called

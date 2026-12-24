@@ -21,7 +21,10 @@ from forecasting.model import (
 
 
 def train_models(
-    con: Any, gold_url: str, out_dir: str, horizons: list[int],
+    con: Any,
+    gold_url: str,
+    out_dir: str,
+    horizons: list[int],
 ) -> dict[str, Any]:
     """Fit A + B on all data; write artifacts + metadata. Returns metadata."""
     out = Path(out_dir)

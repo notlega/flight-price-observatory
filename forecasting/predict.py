@@ -18,15 +18,16 @@ from forecasting.model import (
 
 
 def latest_snapshots(
-    con: Any, gold_url: str, origin: str, destination: str,
+    con: Any,
+    gold_url: str,
+    origin: str,
+    destination: str,
 ) -> pd.DataFrame:
     """Feature-bearing snapshot rows at the newest search date per dep_date."""
     import forecasting.dataset as dataset
 
     snaps = dataset.load_snapshots(con, gold_url)
-    route = snaps[
-        (snaps["origin"] == origin) & (snaps["destination"] == destination)
-    ]
+    route = snaps[(snaps["origin"] == origin) & (snaps["destination"] == destination)]
     if route.empty:
         return route
     idx = route.groupby("dep_date")["search_date"].transform("max")
@@ -34,8 +35,12 @@ def latest_snapshots(
 
 
 def forecast_for_date(
-    con: Any, gold_url: str, models_dir: str,
-    origin: str, destination: str, dep_date: date,
+    con: Any,
+    gold_url: str,
+    models_dir: str,
+    origin: str,
+    destination: str,
+    dep_date: date,
 ) -> list[dict[str, Any]]:
     """Forecast rows for one route-date: naive at h=7, model at other horizons."""
     import json
@@ -58,32 +63,37 @@ def forecast_for_date(
 
     rows: list[dict[str, Any]] = []
     current = float(row["price_min"].iloc[0])
-    rows.append({
-        "origin": origin,
-        "destination": destination,
-        "dep_date": dep_date.isoformat(),
-        "search_date": str(row["search_date"].iloc[0]),
-        "horizon": 7,
-        "predicted_min_fare": current,
-        "naive_min_fare": current,
-        "drop_probability": round(drop_p, 4),
-        "source": "naive",
-    })
+    rows.append(
+        {
+            "origin": origin,
+            "destination": destination,
+            "dep_date": dep_date.isoformat(),
+            "search_date": str(row["search_date"].iloc[0]),
+            "horizon": 7,
+            "predicted_min_fare": current,
+            "naive_min_fare": current,
+            "drop_probability": round(drop_p, 4),
+            "source": "naive",
+        }
+    )
     if horizons:
         X_raw = pd.concat(
-            [row.assign(horizon=h) for h in horizons], ignore_index=True,
+            [row.assign(horizon=h) for h in horizons],
+            ignore_index=True,
         )
         preds = predict_level(model_a, X_raw)
         for h, pred in zip(horizons, preds, strict=True):
-            rows.append({
-                "origin": origin,
-                "destination": destination,
-                "dep_date": dep_date.isoformat(),
-                "search_date": str(row["search_date"].iloc[0]),
-                "horizon": h,
-                "predicted_min_fare": round(float(pred), 2),
-                "naive_min_fare": current,
-                "drop_probability": round(drop_p, 4),
-                "source": "model",
-            })
+            rows.append(
+                {
+                    "origin": origin,
+                    "destination": destination,
+                    "dep_date": dep_date.isoformat(),
+                    "search_date": str(row["search_date"].iloc[0]),
+                    "horizon": h,
+                    "predicted_min_fare": round(float(pred), 2),
+                    "naive_min_fare": current,
+                    "drop_probability": round(drop_p, 4),
+                    "source": "model",
+                }
+            )
     return rows

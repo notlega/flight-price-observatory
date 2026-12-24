@@ -47,9 +47,11 @@ def _(mo):
     mo.md(
         "# 🚨 Spike board\n\n"
         "*This page shows routes that suddenly got much more expensive than usual.*\n\n"
-        f"{mo.accordion({
-            '❓ New here? Click to see how to use this page': mo.md(
-                """
+        f"{
+            mo.accordion(
+                {
+                    '❓ New here? Click to see how to use this page': mo.md(
+                        '''
 1. **Read the box at the top** — it tells you how many trips got expensive
    and which one is the worst right now.
 2. **The table lists each trip** — the higher the %, the more the price jumped
@@ -58,9 +60,11 @@ def _(mo):
    for example, slide it to 100 to only see prices that doubled.
 4. **See something you need?** If a trip you were planning shows up here,
    it is probably better to book soon rather than wait.
-                """
-            ),
-        })}"
+                '''
+                    ),
+                }
+            )
+        }"
     )
     return ()
 
@@ -69,7 +73,11 @@ def _(mo):
 def _(mo):
     flagged_only = mo.ui.switch(label="Flagged only", value=True)
     min_pct = mo.ui.slider(
-        start=0, stop=200, step=5, value=25, label="Alert threshold (%)",
+        start=0,
+        stop=200,
+        step=5,
+        value=25,
+        label="Alert threshold (%)",
     )
     return flagged_only, min_pct
 
@@ -93,7 +101,8 @@ def _(con, data, flagged_only, min_pct, url):
     data_ok = True
     try:
         alerts = data.spike_alerts(
-            con, url,
+            con,
+            url,
             flagged_only=bool(flagged_only.value),
             min_pct=min_pct.value,
         )
@@ -107,22 +116,28 @@ def _(con, data, flagged_only, min_pct, url):
 def _(alerts, data, data_ok, mo):
     verdict = data.spike_verdict(alerts, data_ok)
     if verdict == "unreachable":
-        _summary = mo.hstack([
-            mo.Html(
-                '<div role="alert" style="border-left:3px solid #dc143c;background:#fef2f2;'
-                'padding:10px 14px;border-radius:0 8px 8px 0;font-size:14px;color:#0f172a;">'
-                "⚠️ Couldn't reach the archive — the numbers on this page couldn't load. "
-                "Check your connection and refresh the page.</div>"
-            )
-        ], justify="start")
+        _summary = mo.hstack(
+            [
+                mo.Html(
+                    '<div role="alert" style="border-left:3px solid #dc143c;background:#fef2f2;'
+                    'padding:10px 14px;border-radius:0 8px 8px 0;font-size:14px;color:#0f172a;">'
+                    "⚠️ Couldn't reach the archive — the numbers on this page couldn't load. "
+                    "Check your connection and refresh the page.</div>"
+                )
+            ],
+            justify="start",
+        )
     else:
         _clean = "✅ Nothing flagged at this threshold."
-        _summary = mo.hstack([
-            mo.callout(
-                _clean if verdict == "clean" else verdict,
-                kind="success" if verdict == "clean" else "warn",
-            )
-        ], justify="start")
+        _summary = mo.hstack(
+            [
+                mo.callout(
+                    _clean if verdict == "clean" else verdict,
+                    kind="success" if verdict == "clean" else "warn",
+                )
+            ],
+            justify="start",
+        )
     _summary
     return ()
 
@@ -154,10 +169,12 @@ def _(alerts, figures, mo):
     bar_out = mo.md("*No alerts to chart.*")
     if alerts:
         fig = figures.spike_bar_figure(alerts)
-        bar_out = mo.vstack([
-            mo.md("**Top 10 trips** by % above baseline"),
-            fig,
-        ])
+        bar_out = mo.vstack(
+            [
+                mo.md("**Top 10 trips** by % above baseline"),
+                fig,
+            ]
+        )
     bar_out
     return (bar_out,)
 
