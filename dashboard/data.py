@@ -8,7 +8,7 @@ R2 via httpfs. No R2 URL is ever hardcoded inside SQL.
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from collector.airports import AIRPORT_NAME_TO_IATA
 
@@ -28,10 +28,18 @@ def airport_names() -> dict[str, str]:
 
 LeadCurveRow = tuple[int, int, int, Decimal]
 ForwardRow = tuple[date, Decimal, Decimal, int]
-SpikeRow = tuple[
-    str, str, date, Decimal, int,
-    Decimal | None, int | None, float | None, bool | None,
-]
+class SpikeRow(NamedTuple):
+    """One price_spike_warning row; named fields over positional reads."""
+
+    origin: str
+    destination: str
+    dep_date: date
+    current_median: Decimal
+    current_n_fares: int
+    baseline_median: Decimal | None
+    baseline_n_fares: int | None
+    pct_vs_baseline: float | None
+    flagged: bool | None
 
 
 def _sql_literal(value: str) -> str:
@@ -252,10 +260,39 @@ def spike_alerts(
         WHERE {' AND '.join(where)}
         ORDER BY pct_vs_baseline DESC NULLS LAST, destination, dep_date
     """).fetchall()
-    return cast(
-        list[SpikeRow],
-        [
-            (_norm_airport(o), _norm_airport(d), dep, cur, n_cur, base, n_base, pct, fl)
-            for o, d, dep, cur, n_cur, base, n_base, pct, fl in rows
-        ],
+    return [
+        SpikeRow(
+            _norm_airport(o), _norm_airport(d), dep, cur, n_cur, base, n_base, pct, fl,
+        )
+        for o, d, dep, cur, n_cur, base, n_base, pct, fl in rows
+    ]
+
+
+def spike_verdict(alerts: list[SpikeRow], data_ok: bool) -> str:
+    """Summary verdict for the spike board: 'unreachable', 'clean', or a
+    '⚠️ ...' sentence naming the worst flagged route. Pure logic — the view
+    only picks the callout styling from the string."""
+    if not data_ok:
+        return "unreachable"
+    flagged = [r for r in alerts if r.flagged is True]
+    if not flagged:
+        return "clean"
+    worst = max(flagged, key=lambda r: r.pct_vs_baseline or 0)
+    pct = worst.pct_vs_baseline or 0
+    return (
+        f"⚠️ {len(flagged)} trips flagged; worst: {worst.origin} → "
+        f"{worst.destination} departing {worst.dep_date} at +{pct:.0f}% vs baseline"
     )
+
+
+def spike_severity(pct: float | None, flagged: bool | None) -> str:
+    """Severity label for one spike row's display column."""
+    if pct is None:
+        return "⚪ no baseline"
+    if not flagged:
+        return "⚪ stable"
+    if pct >= 100:
+        return "🔴 extreme"
+    if pct >= 50:
+        return "🟠 high"
+    return "🟡 elevated"

@@ -103,8 +103,9 @@ def _(con, data, flagged_only, min_pct, url):
 
 
 @app.cell
-def _(alerts, data_ok, mo):
-    if not data_ok:
+def _(alerts, data, data_ok, mo):
+    verdict = data.spike_verdict(alerts, data_ok)
+    if verdict == "unreachable":
         _summary = mo.hstack([
             mo.Html(
                 '<div role="alert" style="border-left:3px solid #dc143c;background:#fef2f2;'
@@ -114,47 +115,32 @@ def _(alerts, data_ok, mo):
             )
         ], justify="start")
     else:
-        _flagged = [r for r in alerts if r[8] is True]
-        if _flagged:
-            _worst = max(_flagged, key=lambda r: r[7] or 0)
-            _summary = mo.hstack([
-                mo.callout(
-                    f"⚠️ {len(_flagged)} trips flagged; worst: "
-                    f"{_worst[0]} → {_worst[1]} departing {_worst[2]} "
-                    f"at +{_worst[7]:.0f}% vs baseline",
-                    kind="warn",
-                )
-            ], justify="start")
-        else:
-            _summary = mo.hstack([
-                mo.callout("✅ Nothing flagged at this threshold.", kind="success")
-            ], justify="start")
+        _clean = "✅ Nothing flagged at this threshold."
+        _summary = mo.hstack([
+            mo.callout(
+                _clean if verdict == "clean" else verdict,
+                kind="success" if verdict == "clean" else "warn",
+            )
+        ], justify="start")
     _summary
     return ()
 
 
 @app.cell
-def _(alerts, mo):
-    def _sev(pct, flagged):
-        if pct is None:
-            return "⚪ no baseline"
-        if not flagged:
-            return "⚪ stable"
-        if pct >= 100:
-            return "🔴 extreme"
-        if pct >= 50:
-            return "🟠 high"
-        return "🟡 elevated"
-
+def _(alerts, data, mo):
     _rows = [
         {
-            "Route": f"{r[0]} → {r[1]}",
-            "Departure": str(r[2]),
-            "Severity": _sev(r[7], r[8]),
-            "Current median": float(r[3]),
-            "Baseline median": float(r[5]) if r[5] is not None else None,
-            "+% vs baseline": f"+{r[7]:.0f}%" if r[7] is not None else None,
-            "Fares": r[4],
+            "Route": f"{r.origin} → {r.destination}",
+            "Departure": str(r.dep_date),
+            "Severity": data.spike_severity(r.pct_vs_baseline, r.flagged),
+            "Current median": float(r.current_median),
+            "Baseline median": (
+                float(r.baseline_median) if r.baseline_median is not None else None
+            ),
+            "+% vs baseline": (
+                f"+{r.pct_vs_baseline:.0f}%" if r.pct_vs_baseline is not None else None
+            ),
+            "Fares": r.current_n_fares,
         }
         for r in alerts
     ]
@@ -165,17 +151,19 @@ def _(alerts, mo):
 @app.cell
 def _(alerts, go, mo):
     bar_out = mo.md("*No alerts to chart.*")
-    _top = [r for r in alerts if r[7] is not None][:10]
+    _top = [r for r in alerts if r.pct_vs_baseline is not None][:10]
     if _top:
         fig = go.Figure(go.Bar(
-            x=[f"SIN→{r[1]} · {r[2]}" for r in _top],
-            y=[float(r[7]) for r in _top],
-            marker_color=["crimson" if r[8] else "gray" for r in _top],
+            x=[f"SIN→{r.destination} · {r.dep_date}" for r in _top],
+            y=[float(r.pct_vs_baseline) for r in _top],
+            marker_color=["crimson" if r.flagged else "gray" for r in _top],
             hovertemplate=(
                 "%{x}<br>current S$%{customdata[0]:.0f} vs baseline "
                 "S$%{customdata[1]:.0f}<extra></extra>"
             ),
-            customdata=[(float(r[3]), float(r[5])) for r in _top],
+            customdata=[
+                (float(r.current_median), float(r.baseline_median)) for r in _top
+            ],
         ))
         fig.update_layout(
             xaxis_title="Trip",

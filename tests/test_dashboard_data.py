@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pytest
@@ -365,3 +366,93 @@ def test_make_connection_without_env_file(tmp_path) -> None:
 
     con = make_connection(tmp_path / "missing.env")
     assert con.execute("SELECT 1").fetchone()[0] == 1
+
+
+# --- SpikeRow NamedTuple + extracted spike logic (PR #20 review) ---
+
+
+def _alert_row(
+    destination: str = "PEK",
+    pct: float | None = 144.5,
+    flagged: bool | None = True,
+) -> Any:
+    """One in-memory spike row for verdict/severity unit tests."""
+    from dashboard.data import SpikeRow
+
+    return SpikeRow(
+        origin="SIN",
+        destination=destination,
+        dep_date=date(2026, 12, 8),
+        current_median=Decimal("1424.00"),
+        current_n_fares=30,
+        baseline_median=Decimal("582.50"),
+        baseline_n_fares=32508,
+        pct_vs_baseline=pct,
+        flagged=flagged,
+    )
+
+
+def test_spike_alerts_rows_are_named_tuples(gold_root: str) -> None:
+    """spike_alerts returns SpikeRow rows with named field access."""
+    from dashboard.data import SpikeRow, spike_alerts
+
+    con = duckdb.connect()
+    alerts = spike_alerts(con, gold_root, flagged_only=True)
+    assert all(isinstance(r, SpikeRow) for r in alerts)
+    assert alerts[0].destination == "PEK"  # pct DESC
+    assert all(r.flagged is True for r in alerts)
+    # positional reads still work (NamedTuple is a tuple)
+    assert alerts[0][1] == "PEK"
+
+
+def test_spike_verdict_unreachable() -> None:
+    """Data failure -> 'unreachable' verdict regardless of alerts."""
+    from dashboard.data import spike_verdict
+
+    assert spike_verdict([], data_ok=False) == "unreachable"
+
+
+def test_spike_verdict_clean() -> None:
+    """Healthy data, nothing flagged -> 'clean'."""
+    from dashboard.data import spike_verdict
+
+    rows = [_alert_row(flagged=False, pct=10.0), _alert_row(pct=None, flagged=None)]
+    assert spike_verdict(rows, data_ok=True) == "clean"
+
+
+def test_spike_verdict_flagged_names_worst() -> None:
+    """Flagged rows -> warning sentence naming the worst route and pct."""
+    from dashboard.data import spike_verdict
+
+    rows = [
+        _alert_row(destination="PEK", pct=144.5),
+        _alert_row(destination="KUL", pct=161.9),
+        _alert_row(destination="DPS", flagged=False, pct=10.0),
+    ]
+    verdict = spike_verdict(rows, data_ok=True)
+    assert verdict.startswith("⚠️")
+    assert "KUL" in verdict  # worst, not first
+    assert "+162%" in verdict
+
+
+def test_spike_verdict_null_pct_never_selected_as_worst() -> None:
+    """A flagged row with NULL pct is guarded to 0 — never crashes, never wins."""
+    from dashboard.data import spike_verdict
+
+    rows = [
+        _alert_row(destination="XXX", pct=None),
+        _alert_row(destination="KUL", pct=50.0),
+    ]
+    verdict = spike_verdict(rows, data_ok=True)
+    assert "KUL" in verdict and "XXX" not in verdict
+
+
+def test_spike_severity_five_branches() -> None:
+    """Severity bands: no baseline, stable, extreme, high, elevated."""
+    from dashboard.data import spike_severity
+
+    assert spike_severity(None, True) == "⚪ no baseline"
+    assert spike_severity(10.0, False) == "⚪ stable"
+    assert spike_severity(120.0, True) == "🔴 extreme"
+    assert spike_severity(75.0, True) == "🟠 high"
+    assert spike_severity(25.0, True) == "🟡 elevated"
