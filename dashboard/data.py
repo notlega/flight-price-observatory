@@ -307,3 +307,97 @@ def spike_severity(pct: float | None, flagged: bool | None) -> str:
     if pct >= 50:
         return "🟠 high"
     return "🟡 elevated"
+
+
+# --- display constants: one source, used by every view (PR #20 review) ---
+
+FARE_TYPE_LABELS = {"one_way": "One-way", "round_trip": "Return trip"}
+FAMILY_LABELS = {
+    "full": "Full window (270d)",
+    "w90": "~90 days",
+    "w60": "~60 days",
+    "w30": "~30 days",
+}
+EXPERIMENTAL_CAVEAT = "experimental estimate — learned from 5 months of history"
+MODELS_DIR = "storage/models"
+DEFAULT_ORIGIN = "SIN"
+DEFAULT_DESTINATION = "KUL"
+
+
+def route_choice(
+    pairs: list[tuple[str, str]], names: dict[str, str],
+) -> dict[str, dict[str, str]]:
+    """Dropdown option maps from list_routes + airport_names: origins by code,
+    destinations by display name (people search by name, memory #31)."""
+    origins = sorted({o for o, _d in pairs})
+    dests = sorted({d for _o, d in pairs}, key=lambda c: names.get(c, c))
+    return {
+        "origin_options": {names.get(o, o): o for o in origins},
+        "destination_options": {names.get(d, d): d for d in dests},
+    }
+
+
+def pick_option_value(options: dict[str, str], wanted: str | None) -> str | None:
+    """Option NAME for a wanted internal value (marimo dropdown value= is the
+    name, memory #22); miss or missing -> first option; empty -> None."""
+    if wanted is not None:
+        for name, value in options.items():
+            if value == wanted:
+                return name
+    return next(iter(options), None)
+
+
+def pick_dep_default(
+    dep_min: date | None, dep_max: date | None, cand: date | None,
+) -> date | None:
+    """Default departure date: newest, unless a deep-linked date is inside
+    the route's bounds (mo.ui.date raises outside bounds, memory #28)."""
+    if cand and dep_min and dep_max and dep_min <= cand <= dep_max:
+        return cand
+    if cand and not dep_min and not dep_max:
+        return None
+    return dep_max
+
+
+def drop_badge(p: float | None) -> tuple[str, str] | None:
+    """Head-B verdict badge: (label, callout kind), or None when no estimate."""
+    if p is None:
+        return None
+    pct = f"{p:.0%}" if p >= 0.01 else "<1%"
+    emoji = "🌧️" if p >= 0.5 else "✅"
+    return f"{emoji} {pct} chance a cheaper fare appears", (
+        "warn" if p >= 0.5 else "info"
+    )
+
+
+def median_delta_line(current: Decimal, previous: Decimal) -> str:
+    """7-day median delta line: ▲ higher / ▼ lower / flat (±S$0.5 band)."""
+    d = float(current) - float(previous)
+    if d > 0.5:
+        return f"▲ median S${d:.0f} higher than 7 days ago"
+    if d < -0.5:
+        return f"▼ median S${-d:.0f} lower than 7 days ago"
+    return "median flat vs 7 days ago"
+
+
+def kpi_strip_html(s: dict[str, Any]) -> str:
+    """The owned 2x2 stat strip (mo.stat padding is unreachable, memory #59)."""
+
+    def stat(label: str, value: str) -> str:
+        return (
+            '<div style="min-width:120px;">'
+            '<div style="font-size:12px;color:#64748b;margin-bottom:2px;">'
+            f"{label}</div>"
+            f'<div style="font-size:24px;font-weight:600;color:#0f172a;'
+            f'font-variant-numeric:tabular-nums;">{value}</div></div>'
+        )
+
+    return (
+        '<div style="display:grid;grid-template-columns:auto auto;'
+        'gap:14px 44px;justify-content:start;">'
+        + stat("fares (latest day)", f"{s['n_fares']:,}")
+        + stat("min fare", f"S${float(s['price_min']):.0f}")
+        + stat("median fare", f"S${float(s['price_median']):.0f}")
+        + stat("p75 fare", f"S${float(s['price_p75']):.0f}")
+        + "</div>"
+    )

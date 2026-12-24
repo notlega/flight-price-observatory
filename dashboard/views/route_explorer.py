@@ -9,12 +9,12 @@ app = marimo.App(width="medium", html_head_file="../assets/head.html")
 @app.cell
 def _():
     import sys
-    from datetime import date, timedelta
+    from datetime import date
     from pathlib import Path
 
     import marimo as mo
-    import plotly.graph_objects as go
 
+    from dashboard import figures
     from forecasting.predict import forecast_for_date
 
     try:
@@ -27,7 +27,7 @@ def _():
         """Normalize mo.ui.date values (str ISO or date) to datetime.date."""
         return v if isinstance(v, date) else date.fromisoformat(str(v))
 
-    return Path, as_date, data, date, forecast_for_date, go, mo, sys, timedelta
+    return Path, as_date, data, date, figures, forecast_for_date, mo, sys
 
 
 @app.cell
@@ -49,7 +49,7 @@ def _(data):
 
 
 @app.cell
-def _():
+def _(mo):
     qp = mo.query_params()
     return (qp,)
 
@@ -60,26 +60,20 @@ def _(con, data, mo, qp, url):
         _pairs = data.list_routes(con, url)
     except Exception:  # R2 unreachable — keep the frame; the callout below explains
         _pairs = []
-    _names = data.airport_names()
-    _origins = sorted({o for o, _d in _pairs})
-    _dests = sorted({d for _o, d in _pairs}, key=lambda c: _names.get(c, c))
-    _origin_opts = {_names.get(o, o): o for o in _origins}
-    _qp_from = qp.get("from") or "SIN"
-    _qp_to = qp.get("to") or "KUL"
+    _choice = data.route_choice(_pairs, data.airport_names())
     origin = mo.ui.dropdown(
-        options=_origin_opts, label="Departure",
-        value=next(
-            (n for n, v in _origin_opts.items() if v == _qp_from),
-            next(iter(_origin_opts)) if _origin_opts else None,
+        options=_choice["origin_options"], label="Departure",
+        value=data.pick_option_value(
+            _choice["origin_options"],
+            qp.get("from") or data.DEFAULT_ORIGIN,
         ),
         on_change=lambda v: qp.set("from", v),
     )
-    _dest_opts = {_names.get(d, d): d for d in _dests}
     destination = mo.ui.dropdown(
-        options=_dest_opts, label="Destination",
-        value=next(
-            (n for n, v in _dest_opts.items() if v == _qp_to),
-            next(iter(_dest_opts)) if _dest_opts else None,
+        options=_choice["destination_options"], label="Destination",
+        value=data.pick_option_value(
+            _choice["destination_options"],
+            qp.get("to") or data.DEFAULT_DESTINATION,
         ),
         searchable=True,
         on_change=lambda v: qp.set("to", v),
@@ -115,48 +109,33 @@ def _(con, data, route, url):
 
 
 @app.cell
-def _(mo, opts, qp):
-    _cover = {"full": "Full window (270d)", "w90": "~90 days",
-              "w60": "~60 days", "w30": "~30 days"}
-    _fare = {"one_way": "One-way", "round_trip": "Return trip"}
-    _qp_fare = qp.get("fare")
-    _qp_fam = qp.get("family")
+def _(data, mo, opts, qp):
+    _fare_opts = {data.FARE_TYPE_LABELS[f]: f for f in opts["fare_types"]}
+    _fam_opts = {data.FAMILY_LABELS[f]: f for f in opts["families"]}
     fare_type = mo.ui.dropdown(
-        options={_fare[f]: f for f in opts["fare_types"]}, label="Fare type",
-        value=next(
-            (_fare[f] for f in opts["fare_types"] if f == _qp_fare),
-            next(iter(_fare[f] for f in opts["fare_types"]), None),
-        ),
+        options=_fare_opts, label="Fare type",
+        value=data.pick_option_value(_fare_opts, qp.get("fare")),
         on_change=lambda v: qp.set("fare", v),
     )
     family = mo.ui.dropdown(
-        options={_cover[f]: f for f in opts["families"]}, label="Data coverage",
-        value=next(
-            (_cover[f] for f in opts["families"] if f == _qp_fam),
-            next(iter(_cover[f] for f in opts["families"]), None),
-        ),
+        options=_fam_opts, label="Data coverage",
+        value=data.pick_option_value(_fam_opts, qp.get("family")),
         on_change=lambda v: qp.set("family", v),
     )
     return family, fare_type
 
 
 @app.cell
-def _(as_date, mo, opts, qp):
-    _bounds = (opts["dep_min"], opts["dep_max"])
-    _qp_dep = qp.get("dep")
-    _dep_default = _bounds[1]
-    if _qp_dep and _bounds[0] and _bounds[1]:
-        try:
-            _cand = as_date(_qp_dep)
-            if _bounds[0] <= _cand <= _bounds[1]:
-                _dep_default = _cand  # deep link only when inside route bounds
-        except ValueError:
-            pass
+def _(as_date, data, mo, opts, qp):
+    try:
+        _qp_dep = as_date(qp.get("dep"))
+    except ValueError:
+        _qp_dep = None  # garbage deep link -> newest date
     dep_date = mo.ui.date(
         label="Departure date",
-        start=_bounds[0],
-        stop=_bounds[1],
-        value=_dep_default,
+        start=opts["dep_min"],
+        stop=opts["dep_max"],
+        value=data.pick_dep_default(opts["dep_min"], opts["dep_max"], _qp_dep),
         on_change=lambda v: qp.set("dep", str(v)),
     )
     return (dep_date,)
@@ -236,63 +215,33 @@ def _(as_date, con, data, dep_date, forecast_for_date, mo, route, url):
             badge = ""
             try:
                 f_rows = forecast_for_date(
-                    con, url, "storage/models", kpi_o, kpi_d, _dep,
+                    con, url, data.MODELS_DIR, kpi_o, kpi_d, _dep,
                 )
-                _p = f_rows[0]["drop_probability"] if f_rows else None
-                if _p is not None:
-                    _pct = f"{_p:.0%}" if _p >= 0.01 else "<1%"
-                    _caveat = mo.md(
-                        "*experimental estimate — learned from 5 months of history*"
+                _badge = data.drop_badge(
+                    f_rows[0]["drop_probability"] if f_rows else None,
+                )
+                badge = (
+                    mo.callout(
+                        mo.vstack([
+                            mo.md(_badge[0]),
+                            mo.md(data.EXPERIMENTAL_CAVEAT),
+                        ]),
+                        kind=_badge[1],
                     )
-                    badge = (
-                        mo.callout(
-                            mo.vstack([
-                                mo.md(f"🌧️ {_pct} chance a cheaper fare appears"),
-                                _caveat,
-                            ]),
-                            kind="warn",
-                        )
-                        if _p >= 0.5
-                        else mo.callout(
-                            mo.vstack([
-                                mo.md(f"✅ {_pct} chance a cheaper fare appears"),
-                                _caveat,
-                            ]),
-                            kind="info",
-                        )
-                    )
+                    if _badge
+                    else ""
+                )
             except FileNotFoundError:
                 pass
             _delta = ""
             _prev = data.profile_history(con, url, kpi_o, kpi_d, _dep, days=7)
             if _prev:
-                _d = float(_s["price_median"]) - float(_prev["price_median"])
-                if _d > 0.5:
-                    _delta = mo.md(f"▲ median S${_d:.0f} higher than 7 days ago")
-                elif _d < -0.5:
-                    _delta = mo.md(f"▼ median S${-_d:.0f} lower than 7 days ago")
-                else:
-                    _delta = mo.md("median flat vs 7 days ago")
-            def _stat(label, value):
-                return (
-                    '<div style="min-width:120px;">'
-                    f'<div style="font-size:12px;color:#64748b;margin-bottom:2px;">{label}</div>'
-                    f'<div style="font-size:24px;font-weight:600;color:#0f172a;'
-                    f'font-variant-numeric:tabular-nums;">{value}</div></div>'
-                )
-
-            _strip = mo.Html(
-                '<div style="display:grid;grid-template-columns:auto auto;'
-                'gap:14px 44px;justify-content:start;">'
-                + _stat("fares (latest day)", f"{_s['n_fares']:,}")
-                + _stat("min fare", f"S${float(_s['price_min']):.0f}")
-                + _stat("median fare", f"S${float(_s['price_median']):.0f}")
-                + _stat("p75 fare", f"S${float(_s['price_p75']):.0f}")
-                + "</div>"
-            )
+                _delta = mo.md(data.median_delta_line(
+                    _s["price_median"], _prev["price_median"],
+                ))
             kpis = mo.vstack(
                 [mo.hstack([b], justify="start") for b in (badge,) if b]
-                + [_strip]
+                + [mo.Html(data.kpi_strip_html(_s))]
                 + [mo.hstack([b], justify="start") for b in (_delta,) if b],
                 gap=0.15,
             )
@@ -303,31 +252,12 @@ def _(as_date, con, data, dep_date, forecast_for_date, mo, route, url):
 
 
 @app.cell
-def _(con, data, dep_date, family, fare_type, go, mo, route, url):
+def _(con, data, dep_date, family, fare_type, figures, mo, route, url):
     curve_out = mo.md("*Select a route to see the when-to-book curve.*")
     if all(route) and family.value and fare_type.value and dep_date.value:
         uc_o, uc_d = route
         curve = data.lead_curve(con, url, uc_o, uc_d, family.value, fare_type.value)
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(
-            x=[r[0] * 7 for r in curve],
-            y=[float(r[3]) for r in curve],
-            mode="lines+markers",
-            name="median fare",
-            line={"color": "#6366fa"},
-            marker={"color": "#6366fa"},
-            customdata=[(r[1], r[2]) for r in curve],
-            hovertemplate=(
-                "Lead %{x}d — S$%{y:.0f}"
-                "<br>(%{customdata[0]} fares, %{customdata[1]} runs)<extra>median</extra>"
-            ),
-        ))
-        fig.update_layout(
-            xaxis_title="Days before departure (bucket start)",
-            yaxis_title="Median fare (SGD)",
-            showlegend=False,
-            height=420,
-        )
+        fig = figures.lead_curve_figure(curve)
         curve_out = mo.vstack([
             mo.md("**When to book** — median fare by lead-time bucket (7-day bands)"),
             fig,
@@ -337,7 +267,7 @@ def _(con, data, dep_date, family, fare_type, go, mo, route, url):
 
 
 @app.cell
-def _(as_date, con, data, date, dep_date, forecast_for_date, go, mo, route, url):
+def _(as_date, con, data, dep_date, figures, forecast_for_date, mo, route, url):
     forward_out = mo.md("*Select a route to see the fare path.*")
     if all(route) and dep_date.value:
         fc_o, fc_d = route
@@ -349,67 +279,13 @@ def _(as_date, con, data, date, dep_date, forecast_for_date, go, mo, route, url)
                 "try another date.*"
             )
         else:
-            fig2 = go.Figure()
-            fig2.add_trace(go.Scatter(
-                x=[r[0] for r in path],
-                y=[float(r[1]) for r in path],
-                mode="lines+markers", name="day min fare",
-                line={"color": "#6366fa"},
-                marker={"color": "#6366fa"},
-                hovertemplate="%{x} · S$%{y:.0f}<extra>day min</extra>",
-            ))
-            fig2.add_trace(go.Scatter(
-                x=[r[0] for r in path],
-                y=[float(r[2]) for r in path],
-                mode="lines", name="cheapest so far (floor)",
-                line={"dash": "dot", "color": "#2a9d8f"},
-                hovertemplate="%{x} · S$%{y:.0f}<extra>floor</extra>",
-            ))
             try:
                 fc_rows = forecast_for_date(
-                    con, url, "storage/models", fc_o, fc_d, _dep,
+                    con, url, data.MODELS_DIR, fc_o, fc_d, _dep,
                 )
             except FileNotFoundError:
                 fc_rows = []  # models not trained yet — overlay omitted
-            if fc_rows:
-                fig2.add_trace(go.Scatter(
-                    x=[
-                        date.fromisoformat(r["search_date"])
-                        + timedelta(days=r["horizon"])
-                        for r in fc_rows
-                    ],
-                    y=[r["predicted_min_fare"] for r in fc_rows],
-                    mode="markers+lines", name="forecast (h=7/14/30)",
-                    line={"dash": "dash", "color": "#ff7f0e"},
-                    marker={"color": "#ff7f0e"},
-                    hovertemplate=(
-                        "+%{customdata}d · S$%{y:.0f}<extra>forecast</extra>"
-                    ),
-                    customdata=[r["horizon"] for r in fc_rows],
-                ))
-            fig2.update_layout(
-                xaxis_title="Search date",
-                yaxis_title="Fare (SGD)",
-                showlegend=False,
-                height=420,
-            )
-            for y_val, label, color in (
-                (float(path[-1][1]), "day min", "#6366fa"),
-                (float(path[-1][2]), "floor", "#2a9d8f"),
-            ):
-                fig2.add_annotation(
-                    x=path[-1][0], y=y_val, text=label,
-                    font={"color": color, "size": 11}, showarrow=False,
-                    xanchor="left", xshift=4,
-                )
-            if fc_rows:
-                fig2.add_annotation(
-                    x=date.fromisoformat(fc_rows[-1]["search_date"])
-                    + timedelta(days=fc_rows[-1]["horizon"]),
-                    y=fc_rows[-1]["predicted_min_fare"], text="forecast",
-                    font={"color": "#ff7f0e", "size": 11}, showarrow=False,
-                    xanchor="left", xshift=4,
-                )
+            fig2 = figures.forward_curve_figure(path, fc_rows)
             forward_out = mo.vstack([
                 mo.md(f"**Forward curve** — {fc_o}→{fc_d} departing {_dep}"),
                 fig2,

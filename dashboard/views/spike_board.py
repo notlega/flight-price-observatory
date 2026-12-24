@@ -12,15 +12,16 @@ def _():
     from pathlib import Path
 
     import marimo as mo
-    import plotly.graph_objects as go
 
     try:
         import dashboard.data as data
+        from dashboard import figures
     except ImportError:  # marimo kernel: ensure repo root is importable
         sys.path.insert(0, str(Path.cwd()))
         import dashboard.data as data
+        from dashboard import figures
 
-    return Path, data, go, mo, sys
+    return Path, data, figures, mo, sys
 
 
 @app.cell
@@ -149,27 +150,10 @@ def _(alerts, data, mo):
 
 
 @app.cell
-def _(alerts, go, mo):
+def _(alerts, figures, mo):
     bar_out = mo.md("*No alerts to chart.*")
-    _top = [r for r in alerts if r.pct_vs_baseline is not None][:10]
-    if _top:
-        fig = go.Figure(go.Bar(
-            x=[f"SIN→{r.destination} · {r.dep_date}" for r in _top],
-            y=[float(r.pct_vs_baseline) for r in _top],
-            marker_color=["crimson" if r.flagged else "gray" for r in _top],
-            hovertemplate=(
-                "%{x}<br>current S$%{customdata[0]:.0f} vs baseline "
-                "S$%{customdata[1]:.0f}<extra></extra>"
-            ),
-            customdata=[
-                (float(r.current_median), float(r.baseline_median)) for r in _top
-            ],
-        ))
-        fig.update_layout(
-            xaxis_title="Trip",
-            yaxis_title="% above baseline",
-            height=420,
-        )
+    if alerts:
+        fig = figures.spike_bar_figure(alerts)
         bar_out = mo.vstack([
             mo.md("**Top 10 trips** by % above baseline"),
             fig,
