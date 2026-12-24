@@ -9,10 +9,15 @@ dependencies = [
     "aiosqlite>=0.21.0",
     "boto3>=1.38.0",
     "duckdb>=1.4.0",
-    "marimo==0.26.1",
-    "plotly>=6.0.0",
-    "scikit-learn>=1.8",
     "pandas>=2.2",
+    "scikit-learn>=1.8",
+]
+
+[project.optional-dependencies]
+gold = [
+    # dashboard-only (views run in marimo; figures render in plotly)
+    "marimo>=0.26.1",
+    "plotly>=6.0.0",
 ]
 
 [project.scripts]
@@ -28,6 +33,7 @@ module-root = ""
 
 [dependency-groups]
 dev = [
+    "flight-price-observatory[gold]",
     "basedpyright>=1.39.9",
     "mkdocs>=1.6.1",
     "mkdocs-material>=9.7.7",
@@ -59,6 +65,10 @@ pythonVersion = "3.14"
 typeCheckingMode = "strict"
 useLibraryCodeForTypes = true
 include = ["."]
+# dashboard/views stays excluded: marimo cells are runtime-injected functions —
+# untyped signatures and bare-expression outputs are the file format, not code
+# quality (executionEnvironments overrides are ignored by basedpyright 1.39.9;
+# standard mode still yields ~500 errors). Re-evaluate on basedpyright upgrade.
 exclude = ["htmlcov", "storage", ".venv", "tests", "stubs", "scripts", "dashboard/views"]
 stubPath = "stubs"
 

@@ -405,15 +405,20 @@ dependencies = [
     { name = "boto3" },
     { name = "duckdb" },
     { name = "flights" },
-    { name = "marimo" },
     { name = "pandas" },
-    { name = "plotly" },
     { name = "scikit-learn" },
+]
+
+[package.optional-dependencies]
+gold = [
+    { name = "marimo" },
+    { name = "plotly" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "basedpyright" },
+    { name = "flight-price-observatory", extra = ["gold"] },
     { name = "mkdocs" },
     { name = "mkdocs-material" },
     { name = "pandas-stubs" },
@@ -430,15 +435,17 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.38.0" },
     { name = "duckdb", specifier = ">=1.4.0" },
     { name = "flights", git = "https://github.com/olivierbarbosa/fli?rev=fix%2Fwire-framing-and-error-envelope" },
-    { name = "marimo", specifier = "==0.26.1" },
+    { name = "marimo", marker = "extra == 'gold'", specifier = ">=0.26.1" },
     { name = "pandas", specifier = ">=2.2" },
-    { name = "plotly", specifier = ">=6.0.0" },
+    { name = "plotly", marker = "extra == 'gold'", specifier = ">=6.0.0" },
     { name = "scikit-learn", specifier = ">=1.8" },
 ]
+provides-extras = ["gold"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "basedpyright", specifier = ">=1.39.9" },
+    { name = "flight-price-observatory", extras = ["gold"] },
     { name = "mkdocs", specifier = ">=1.6.1" },
     { name = "mkdocs-material", specifier = ">=9.7.7" },
     { name = "pandas-stubs", specifier = ">=3" },
