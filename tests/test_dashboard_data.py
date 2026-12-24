@@ -360,12 +360,40 @@ def test_gold_url_env_override(monkeypatch, tmp_path) -> None:
     assert gold_url(tmp_path / "missing.env") == "/tmp/some/gold"
 
 
-def test_make_connection_without_env_file(tmp_path) -> None:
-    """Missing .env file -> plain connection (local mode), no SystemExit."""
+def test_make_connection_local_mode_requires_gold_url(monkeypatch, tmp_path) -> None:
+    """Missing .env + GOLD_URL set -> plain connection (fixture/local mode)."""
     from dashboard.data import make_connection
 
+    monkeypatch.setenv("GOLD_URL", "/tmp/some/gold")
     con = make_connection(tmp_path / "missing.env")
     assert con.execute("SELECT 1").fetchone()[0] == 1
+
+
+def test_make_connection_missing_env_fails_without_gold_url(
+    monkeypatch, tmp_path,
+) -> None:
+    """Missing .env and no GOLD_URL -> SystemExit asking for credentials."""
+    from dashboard.data import make_connection
+
+    monkeypatch.delenv("GOLD_URL", raising=False)
+    with pytest.raises(SystemExit, match=r"\.env"):
+        make_connection(tmp_path / "missing.env")
+
+
+def test_make_connection_escapes_quotes_in_values(tmp_path: Path) -> None:
+    """A single quote in any R2 value cannot break the CREATE SECRET literal."""
+    from dashboard.data import make_connection
+
+    env = tmp_path / ".env"
+    env.write_text(
+        "R2_ACCOUNT_ID=acct'id\n"
+        "R2_ACCESS_KEY_ID=key'id\n"
+        "R2_SECRET_ACCESS_KEY=sec'ret\n"
+        "R2_BUCKET=flights\n",
+    )
+    con = make_connection(env)
+    secrets = con.execute("SELECT name, type FROM duckdb_secrets()").fetchall()
+    assert ("r2", "s3") in secrets
 
 
 # --- SpikeRow NamedTuple + extracted spike logic (PR #20 review) ---

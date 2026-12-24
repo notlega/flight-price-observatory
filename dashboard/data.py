@@ -62,26 +62,37 @@ def _load_env(env_path: Path) -> dict[str, str]:
 def make_connection(env_path: Path = _DEFAULT_ENV) -> Any:
     """Open a DuckDB connection with the R2 secret registered from .env.
 
-    When the .env file is absent entirely, a plain connection is returned —
-    local/fixture mode (pair with GOLD_URL). A present-but-incomplete .env
-    stays a hard error so a typo'd key can't silently lose R2 reads.
+    Without an .env file, a plain connection is returned only when GOLD_URL
+    is set — the tested fixture/local mode. Missing .env with no GOLD_URL is
+    a hard error: the dashboard must never silently run unconfigured.
+    A present-but-incomplete .env stays a hard error so a typo'd key can't
+    silently lose R2 reads.
     """
+    import os
+
     import duckdb
 
     env = _load_env(env_path)
     if not env:
-        return duckdb.connect()
+        if os.environ.get("GOLD_URL"):
+            return duckdb.connect()
+        raise SystemExit(
+            "error: no .env found — provide R2 credentials in .env "
+            "(R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET), "
+            "or set GOLD_URL for local fixture mode",
+        )
     missing = [k for k in _REQUIRED if not env.get(k)]
     if missing:
         raise SystemExit(f"error: missing .env keys: {', '.join(missing)}")
 
     con = duckdb.connect()
+    endpoint = f"{env['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com"
     con.execute(f"""
         CREATE SECRET r2 (
             TYPE S3,
-            KEY_ID '{env["R2_ACCESS_KEY_ID"]}',
-            SECRET '{env["R2_SECRET_ACCESS_KEY"]}',
-            ENDPOINT '{env["R2_ACCOUNT_ID"]}.r2.cloudflarestorage.com',
+            KEY_ID '{_sql_literal(env["R2_ACCESS_KEY_ID"])}',
+            SECRET '{_sql_literal(env["R2_SECRET_ACCESS_KEY"])}',
+            ENDPOINT '{_sql_literal(endpoint)}',
             URL_STYLE 'path',
             REGION 'auto'
         )
