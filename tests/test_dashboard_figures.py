@@ -38,9 +38,11 @@ def test_label_maps() -> None:
 
 def test_route_choice_groups_and_sorts() -> None:
     """Origins sorted by code, destinations by display name."""
-    names = {"KUL": "Kuala Lumpur International Airport - KUL",
-             "PEK": "Beijing Capital International Airport - PEK",
-             "SIN": "Singapore Changi Airport - SIN"}
+    names = {
+        "KUL": "Kuala Lumpur International Airport - KUL",
+        "PEK": "Beijing Capital International Airport - PEK",
+        "SIN": "Singapore Changi Airport - SIN",
+    }
     pairs = [("SIN", "KUL"), ("SIN", "PEK")]
     choice = route_choice(pairs, names)
     assert choice["origin_options"] == {names["SIN"]: "SIN"}
@@ -91,12 +93,14 @@ def test_median_delta_line() -> None:
 
 def test_kpi_strip_html() -> None:
     """The owned stat strip renders all four cells with display formatting."""
-    html = kpi_strip_html({
-        "n_fares": 1234,
-        "price_min": Decimal("110.00"),
-        "price_median": Decimal("502.75"),
-        "price_p75": Decimal("2217.00"),
-    })
+    html = kpi_strip_html(
+        {
+            "n_fares": 1234,
+            "price_min": Decimal("110.00"),
+            "price_median": Decimal("502.75"),
+            "price_p75": Decimal("2217.00"),
+        }
+    )
     assert "1,234" in html
     assert "S$110" in html
     assert "S$503" in html  # median rounds
@@ -154,10 +158,15 @@ def test_spike_bar_figure() -> None:
 
     def row(dest: str, pct: float | None, flagged: bool | None) -> SpikeRow:
         return SpikeRow(
-            origin="SIN", destination=dest, dep_date=date(2026, 12, 8),
-            current_median=Decimal("1424.00"), current_n_fares=30,
-            baseline_median=Decimal("582.50"), baseline_n_fares=32508,
-            pct_vs_baseline=pct, flagged=flagged,
+            origin="SIN",
+            destination=dest,
+            dep_date=date(2026, 12, 8),
+            current_median=Decimal("1424.00"),
+            current_n_fares=30,
+            baseline_median=Decimal("582.50"),
+            baseline_n_fares=32508,
+            pct_vs_baseline=pct,
+            flagged=flagged,
         )
 
     alerts = [
