@@ -4,9 +4,9 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "daily"
-      time: "09:00"
-      timezone: "Asia/Singapore"
+      interval: "weekly"
+      day: "saturday"
+      time: "16:00"
     target-branch: "dev"
     open-pull-requests-limit: 5
     labels:
@@ -20,9 +20,9 @@ updates:
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
-      interval: "daily"
-      time: "09:00"
-      timezone: "Asia/Singapore"
+      interval: "weekly"
+      day: "saturday"
+      time: "16:00"
     target-branch: "dev"
     open-pull-requests-limit: 10
     labels:

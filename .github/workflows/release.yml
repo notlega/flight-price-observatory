@@ -1,0 +1,48 @@
+name: Release
+
+on:
+  schedule:
+    # monday 00:00 sgt = sunday 16:00 utc
+    - cron: "0 16 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check whether main is behind dev
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          api="repos/${{ github.repository }}/compare/main...dev"
+          behind=$(gh api "$api" --jq '.ahead_by')
+          echo "behind=$behind" >> "$GITHUB_OUTPUT"
+
+      - name: Open release pr
+        if: steps.check.outputs.behind != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          api="repos/${{ github.repository }}/compare/main...dev"
+          date=$(date -u +%Y-%m-%d)
+          changelog=$(gh api "$api" --jq \
+            '.commits[]
+             | select((.commit.message | split("\n")[0] | startswith("Merge pull request")) | not)
+             | "- \(.commit.message | split("\n")[0]) ([\(.sha[0:7])](https://github.com/${{ github.repository }}/commit/\(.sha)))"')
+          body=$(printf '# Changelog\n\n%s\n' "$changelog")
+          gh pr create --repo "${{ github.repository }}" \
+            --base main --head dev \
+            --title "release: $date" \
+            --assignee notlega --assignee josephyqf \
+            --label releases --label chore \
+            --body "$body"
+          gh pr merge --repo "${{ github.repository }}" dev --merge --auto || true
