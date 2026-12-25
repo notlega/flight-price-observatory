@@ -571,3 +571,44 @@ def test_spike_severity_five_branches() -> None:
     assert spike_severity(120.0, True) == "🔴 extreme"
     assert spike_severity(75.0, True) == "🟠 high"
     assert spike_severity(25.0, True) == "🟡 elevated"
+
+
+class _CountingCon:
+    """Proxy counting execute() calls — cache tests assert zero re-queries."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+        self.calls: list[str] = []
+
+    def execute(self, sql: str, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(sql)
+        return self._inner.execute(sql, *args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def test_route_options_two_queries(gold_root: str) -> None:
+    """fare_type+family share one lead_time scan; dep range is the only other."""
+    from dashboard.data import route_options
+
+    con = _CountingCon(duckdb.connect())
+    opts = route_options(con, gold_root, "SIN", "KUL")
+    assert opts["fare_types"] == ["one_way", "round_trip"]
+    assert len(con.calls) == 2
+
+
+def test_seam_cache_second_call_never_requeries(gold_root: str) -> None:
+    """Same (con, args) twice → the second call performs zero execute()s."""
+    from dashboard.data import lead_curve, route_options
+
+    con = _CountingCon(duckdb.connect())
+    first = route_options(con, gold_root, "SIN", "KUL")
+    after_first = len(con.calls)
+    assert route_options(con, gold_root, "SIN", "KUL") == first
+    assert len(con.calls) == after_first
+
+    curve = lead_curve(con, gold_root, "SIN", "KUL", "full", "one_way")
+    after_curve = len(con.calls)
+    assert lead_curve(con, gold_root, "SIN", "KUL", "full", "one_way") == curve
+    assert len(con.calls) == after_curve

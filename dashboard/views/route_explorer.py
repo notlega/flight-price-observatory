@@ -34,9 +34,9 @@ def _():
 def _(mo):
     mo.Html(
         '<p style="font-size:14px;margin:0 0 -8px;">'
-        '<a href="/?file=home.py" style="color:#6366fa;display:inline-block;padding:12px 4px;line-height:20px;">❮ Home</a>'
+        '<a href="/?file=home.py" style="color:#4f46e5;display:inline-block;padding:12px 4px;line-height:20px;">❮ Home</a>'
         " &nbsp;·&nbsp; <strong>Route explorer</strong>"
-        ' &nbsp;·&nbsp; <a href="/?file=spike_board.py" style="color:#6366fa;display:inline-block;padding:12px 4px;line-height:20px;">Spike board</a></p>'
+        ' &nbsp;·&nbsp; <a href="/?file=spike_board.py" style="color:#4f46e5;display:inline-block;padding:12px 4px;line-height:20px;">Spike board</a></p>'
     )
     return ()
 

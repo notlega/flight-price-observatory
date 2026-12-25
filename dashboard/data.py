@@ -5,6 +5,8 @@ the gold tables) so tests run against local fixtures while production reads
 R2 via httpfs. No R2 URL is ever hardcoded inside SQL.
 """
 
+import functools
+from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -15,15 +17,21 @@ from collector.airports import AIRPORT_NAME_TO_IATA
 _DEFAULT_ENV = Path(__file__).resolve().parent.parent / ".env"
 _REQUIRED = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
 
-# Airport display names missing from the transform's map (silver-side fix
-# pending — see PR flags). Kept here so the dashboard shows one route, not two.
-_EXTRA_NAME_TO_IATA = {"Taiwan Taoyuan International Airport": "TPE"}
+
+def _cached[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    """LRU-cache a seam read (args are hashable: connection identity + scalars).
+
+    Repeated cell executions (dropdown changes, revisits) stop re-reading
+    R2. Keys include the connection, so different connections — tests,
+    fresh sessions — never share entries. Staleness is bounded by the
+    server process lifetime; gold updates every 4-day cycle.
+    """
+    return cast("Callable[P, R]", functools.lru_cache(maxsize=256)(fn))
 
 
 def airport_names() -> dict[str, str]:
     """IATA code -> "Name - CODE" display label (search by name, read code)."""
     rev = {code: name for name, code in AIRPORT_NAME_TO_IATA.items()}
-    rev.update({code: name for name, code in _EXTRA_NAME_TO_IATA.items()})
     return {code: f"{name} - {code}" for code, name in rev.items()}
 
 
@@ -120,10 +128,11 @@ def gold_url(env_path: Path = _DEFAULT_ENV) -> str:
 
 
 def _norm_airport(code: str) -> str:
-    """Airport display name -> IATA when known (TPE quirk on live data)."""
-    return _EXTRA_NAME_TO_IATA.get(code, AIRPORT_NAME_TO_IATA.get(code, code))
+    """Airport display name -> IATA when known."""
+    return AIRPORT_NAME_TO_IATA.get(code, code)
 
 
+@_cached
 def list_routes(con: Any, gold_url: str) -> list[tuple[str, str]]:
     """Distinct (origin, destination) routes, name variants normalized to IATA."""
     rows = con.execute(
@@ -133,6 +142,7 @@ def list_routes(con: Any, gold_url: str) -> list[tuple[str, str]]:
     return sorted({(_norm_airport(o), _norm_airport(d)) for o, d in rows})
 
 
+@_cached
 def route_options(
     con: Any,
     gold_url: str,
@@ -141,31 +151,29 @@ def route_options(
 ) -> dict[str, Any]:
     """Selectors for one route: fare types, families, dep-date range."""
     o, d = _sql_literal(origin), _sql_literal(destination)
-    fare = con.execute(f"""
-        SELECT DISTINCT fare_type FROM read_parquet(
+    lead = con.execute(f"""
+        SELECT DISTINCT fare_type, family FROM read_parquet(
             '{_sql_literal(gold_url)}/lead_time_curve/**/*.parquet')
         WHERE origin = '{o}' AND destination = '{d}'
-        ORDER BY 1
-    """).fetchall()
-    fam = con.execute(f"""
-        SELECT DISTINCT family FROM read_parquet(
-            '{_sql_literal(gold_url)}/lead_time_curve/**/*.parquet')
-        WHERE origin = '{o}' AND destination = '{d}'
-        ORDER BY 1
     """).fetchall()
     dep = con.execute(f"""
         SELECT min(dep_date), max(dep_date) FROM read_parquet(
             '{_sql_literal(gold_url)}/route_daily_profile/**/*.parquet')
         WHERE origin = '{o}' AND destination = '{d}'
     """).fetchone()
+    # Distinct pairs projected per column == distinct column values; sort
+    # NULLs first to match the previous per-column ORDER BY semantics.
+    fare_types = sorted({r[0] for r in lead}, key=lambda v: (v is not None, v or ""))
+    families = sorted({r[1] for r in lead}, key=lambda v: (v is not None, v or ""))
     return {
-        "fare_types": [r[0] for r in fare],
-        "families": [r[0] for r in fam],
+        "fare_types": fare_types,
+        "families": families,
         "dep_min": dep[0],
         "dep_max": dep[1],
     }
 
 
+@_cached
 def lead_curve(
     con: Any,
     gold_url: str,
@@ -187,6 +195,7 @@ def lead_curve(
     return cast(list[LeadCurveRow], [tuple(r) for r in rows])
 
 
+@_cached
 def forward_curve(
     con: Any,
     gold_url: str,
@@ -206,6 +215,7 @@ def forward_curve(
     return cast(list[ForwardRow], [tuple(r) for r in rows])
 
 
+@_cached
 def profile_summary(
     con: Any,
     gold_url: str,
@@ -239,6 +249,7 @@ def profile_summary(
     return cast("dict[str, Any]", dict(zip(keys, row, strict=True)))
 
 
+@_cached
 def profile_history(
     con: Any,
     gold_url: str,
@@ -284,6 +295,7 @@ def profile_history(
     return dict(zip(keys, row, strict=True)) if row else None
 
 
+@_cached
 def data_freshness(con: Any, gold_url: str) -> dict[str, Any]:
     """Data freshness for the display line: latest search date + cell count."""
     row = con.execute(f"""
@@ -294,6 +306,7 @@ def data_freshness(con: Any, gold_url: str) -> dict[str, Any]:
     return {"latest": row[0], "n_cells": row[1]}
 
 
+@_cached
 def spike_alerts(
     con: Any,
     gold_url: str,
