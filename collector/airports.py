@@ -26,6 +26,7 @@ AIRPORT_NAME_TO_IATA: dict[str, str] = {
     "Incheon International Airport": "ICN",
     "Gimhae International Airport": "PUS",
     "Chek Lap Kok International Airport": "HKG",
+    "Taiwan Taoyuan International Airport": "TPE",
 }
 
 

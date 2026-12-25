@@ -120,7 +120,7 @@ Missing days are permanent where noted: past booking-window dates are unsearchab
 
 **Known data quirks.** Silver-side issues flagged to the silver owner:
 
-- Recent TPE rows store the full airport name (`Taiwan Taoyuan International Airport`) instead of the IATA code — the transform's name->IATA map lacks the entry; older TPE rows are correct.
+- ~~Recent TPE rows store the full airport name~~ — fixed 2026-12: mapping added to `collector/airports.py`, affected silver runs re-keyed from bronze, gold regenerated.
 - Null-price share is climbing (Aug ~17% -> Dec ~27%): pipeline drift worth investigating.
 - A small share of rows carries non-SGD currencies (proxy-locale leakage) — filter on `currency` when analysing prices.
 

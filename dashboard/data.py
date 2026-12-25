@@ -17,10 +17,6 @@ from collector.airports import AIRPORT_NAME_TO_IATA
 _DEFAULT_ENV = Path(__file__).resolve().parent.parent / ".env"
 _REQUIRED = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
 
-# Airport display names missing from the transform's map (silver-side fix
-# pending — see PR flags). Kept here so the dashboard shows one route, not two.
-_EXTRA_NAME_TO_IATA = {"Taiwan Taoyuan International Airport": "TPE"}
-
 
 def _cached[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
     """LRU-cache a seam read (args are hashable: connection identity + scalars).
@@ -36,7 +32,6 @@ def _cached[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
 def airport_names() -> dict[str, str]:
     """IATA code -> "Name - CODE" display label (search by name, read code)."""
     rev = {code: name for name, code in AIRPORT_NAME_TO_IATA.items()}
-    rev.update({code: name for name, code in _EXTRA_NAME_TO_IATA.items()})
     return {code: f"{name} - {code}" for code, name in rev.items()}
 
 
@@ -133,8 +128,8 @@ def gold_url(env_path: Path = _DEFAULT_ENV) -> str:
 
 
 def _norm_airport(code: str) -> str:
-    """Airport display name -> IATA when known (TPE quirk on live data)."""
-    return _EXTRA_NAME_TO_IATA.get(code, AIRPORT_NAME_TO_IATA.get(code, code))
+    """Airport display name -> IATA when known."""
+    return AIRPORT_NAME_TO_IATA.get(code, code)
 
 
 @_cached

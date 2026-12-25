@@ -5,7 +5,7 @@ author: "@notlega"
 
 # Flight Price Observatory
 
-Auto-collect, store, analyse historical airfare data. SIN -> 15 Asian destinations. Build longitudinal dataset for trend analysis + ML.
+Auto-collect, store, analyse historical airfare data. SIN -> 16 Asian destinations. Build longitudinal dataset for trend analysis + ML.
 
 Unlike normal flight search (show current price), this snapshots prices over time -> spot patterns across booking windows, seasons, airlines, routes.
 
@@ -41,7 +41,7 @@ Unlike normal flight search (show current price), this snapshots prices over tim
 
 Six layers:
 
-**Scheduler.** GitHub Actions cron, 4-day cycle at 05:30 SGT (see [ADR-0006](decisions/0006-scheduling.md)). No manual intervention.
+**Scheduler.** GitHub Actions cron, 4-day cycle at 05:30 SGT (see [ADR-0006](./decisions/0006-scheduling.md)). No manual intervention.
 
 **Data collection.** Provider abstraction layer (`BaseProvider` interface). Currently: `GoogleFlightsProvider` — SIN to 16 Asian destinations across Southeast Asia (KUL, CGK, BKK, HKT, DPS, MNL, SGN, HAN), East Asia (NRT, KIX, HND, TPE), and China (PVG, PEK, PUS). Swap or add providers without touching pipeline.
 
@@ -70,7 +70,7 @@ flowchart TD
     TF --> R2["R2 (silver)"]
 ```
 
-Details: [architecture](architecture.md), [design](design.md), [data model](data-model.md).
+Details: [docs/architecture.md](./architecture.md), [docs/design.md](./design.md), [docs/data-model.md](./data-model.md).
 
 **Validation + transformation.** Schema validation, type checking, dedup, normalisation, enrichment. Separate raw from processed.
 
@@ -89,7 +89,7 @@ Details: [architecture](architecture.md), [design](design.md), [data model](data
 | `flight_type` | VARCHAR | `ONE_WAY` \| `ROUND_TRIP` |
 | `searched_at` | TIMESTAMP | when the fare was queried |
 | `price` | DECIMAL(12,2) | 2dp, local currency (SGD observed) |
-| `price_present` | BOOLEAN | false when fare unavailable (≈10% of rows) |
+| `price_present` | BOOLEAN | false when fare unavailable (≈20% of rows) |
 | `currency` | VARCHAR | ISO 4217 |
 | `duration_minutes` | INTEGER | |
 | `stops` | INTEGER | |
@@ -104,7 +104,7 @@ Details: [architecture](architecture.md), [design](design.md), [data model](data
 
 Querying: target the silver prefix directly; `origin`/`destination` are real columns, so `hive_partitioning` is not required (still harmless). Ingest via DuckDB `read_parquet('s3://.../**/*.parquet')` / `httpfs`, or `aws s3 sync`.
 
-Totals: 55 runs, 986 files, ~740 MB, ~23.6M rows (v2 re-projection from bronze recovered ~10% null-price rows that v1 backfill had dropped). 18 unique destinations: the 16-route catalog (SIN → KUL/CGK/BKK/HKT/DPS/MNL/SGN/HAN/NRT/KIX/HND/TPE/PVG/PEK/ICN/PUS) plus HKG, captured once by a backfill run outside the catalog.
+Totals: ~145 runs, ~3,850 files, ~2.1 GB, ~66M rows as of Dec 2026, growing every 4-day cycle (v2 re-projection from bronze recovered ~10% null-price rows that v1 backfill had dropped). 18 unique destinations: the 16-route catalog (SIN → KUL/CGK/BKK/HKT/DPS/MNL/SGN/HAN/NRT/KIX/HND/TPE/PVG/PEK/ICN/PUS) plus HKG, captured once by a backfill run outside the catalog.
 
 **Backfill.** Historical local JSONL (Jul 11 — Aug 17, 43 files) uploaded to R2 silver + GitHub release `backfill-archive` (43 bronze gz assets). Covering pre-schedule data gap.
 
@@ -123,9 +123,15 @@ Totals: 55 runs, 986 files, ~740 MB, ~23.6M rows (v2 re-projection from bronze r
 
 Missing days are permanent where noted: past booking-window dates are unsearchable, so a failed/lost run cannot be re-collected. 0818/0826/0831/0902 have neither bronze nor silver. Draft releases: `bronze-20260830` holds full (0830) + w60 (0901), but lost w30 (0831) + w90 (0902); `bronze-20260903` holds w30 (0904) + w60 (0905), but lost day0 full (0903) + w90 (0906) — re-covered by cycle-20260907.
 
-**Analytics.** DuckDB SQL queries against Parquet. Route comparisons, seasonal trends, booking window analysis. Gold layer — **implemented Dec 2026** (see [gold layer](gold_layer.md) + [ADR-0007](decisions/0007-gold-layer.md)): six tables — `route_daily_profile` (+ `airline_share`, `stops_distribution`), `lead_time_curve`, `forward_curve`, `price_spike_warning` — built by `cli gold`, published via `cli publish --tier gold` to `gold/<table>/` in the R2 bucket.
+**Known data quirks.** Silver-side issues flagged to the silver owner:
 
-**Presentation.** (Future) Dashboard -- Streamlit + Plotly. Decoupled from pipeline. Consumes processed datasets only.
+- ~~Recent TPE rows store the full airport name~~ — fixed 2026-12: mapping added to `collector/airports.py`, affected silver runs re-keyed from bronze, gold regenerated.
+- Null-price share is climbing (Aug ~17% -> Dec ~27%): pipeline drift worth investigating.
+- A small share of rows carries non-SGD currencies (proxy-locale leakage) — filter on `currency` when analysing prices.
+
+**Analytics.** DuckDB SQL queries against Parquet. Route comparisons, seasonal trends, booking window analysis. Gold layer — **implemented Dec 2026** (see [docs/gold_layer.md](./gold_layer.md) + [ADR-0007](./decisions/0007-gold-layer.md)): six tables — `route_daily_profile` (+ `airline_share`, `stops_distribution`), `lead_time_curve`, `forward_curve`, `price_spike_warning` — built by `cli gold`, published via `cli publish --tier gold` to `gold/<table>/` in the R2 bucket.
+
+**Presentation.** Dashboard -- marimo + Plotly (route explorer + spike board). Decoupled from pipeline. Consumes processed datasets only.
 
 ## Technology Stack
 
@@ -139,7 +145,7 @@ Missing days are permanent where noted: past booking-window dates are unsearchab
 | Progress        | log lines         | Periodic %/rate/ETA progress in logs       |
 | Scheduler       | GitHub Actions    | Cron, no infra                              |
 | Package mgmt    | uv                | Fast, reproducible                          |
-| Testing         | pytest + ruff + basedpyright + coverage | 338 tests, 97% cov |
+| Testing         | pytest + ruff + basedpyright + coverage | 359 tests, 97% cov |
 | Storage         | Cloudflare R2     | S3-compatible, free 10 GB, pay after        |
 | Query           | DuckDB            | SQL over Parquet, no server                 |
 | ML              | scikit-learn      | Fare-level + floor-drop forecasting (hist-GB) |
@@ -164,6 +170,7 @@ flight-price-observatory/
 |   +-- raw/                #   final JSONL
 |   +-- db/                 #   transient SQLite state
 |   +-- logs/               #   run logs (gitignored)
+|   +-- silver/             #   Parquet output of `cli transform`
 |   +-- proxy_cache.json    #   proxy pool cache (gitignored)
 +-- docs/                   # architecture, design, data model, ADRs
 +-- tests/                  # mirrors collector/ module structure
@@ -190,7 +197,7 @@ Marimo views over the gold tier (read-only). `dashboard/data.py` is the pytest-c
 
 ### forecasting/
 
-Dual-target ML over the gold tier: Head A predicts the min fare at a horizon (naive at h=7, hist-GB model at h=14/30 — walk-forward backtested against the naive baseline); Head B (experimental) classifies whether a cheaper fare will appear after today. `uv run python -m cli forecast --train` writes artifacts to `storage/models/`; `--predict` serves route-date forecasts. The dashboard overlays both.
+Dual-target ML over the gold tier (ADR-style notes in the ML PR): Head A predicts the min fare at a horizon (naive at h=7, hist-GB model at h=14/30 — walk-forward backtested against the naive baseline); Head B (experimental) classifies whether a cheaper fare will appear after today. `uv run python -m cli forecast --train` writes artifacts to `storage/models/`; `--predict` serves route-date forecasts. The dashboard overlays both.
 
 ## Getting Started
 
@@ -239,12 +246,12 @@ uv run python -m cli convert storage/db/search_state.db --output /tmp/out.jsonl
 # Transform raw JSONL to Parquet (silver), Hive-partitioned by route
 uv run python -m cli transform --input storage/raw/search_20260817_040546.jsonl
 
+# Build gold analytics tables from local silver Parquet (sync via scripts/sync_silver.py)
+uv run python -m cli gold
+
 # Publish silver to Cloudflare R2 (env: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID,
 # R2_SECRET_ACCESS_KEY, R2_BUCKET)
 uv run python -m cli publish
-
-# Build gold analytics tables from local silver Parquet
-uv run python -m cli gold
 
 # Publish gold tier to R2
 uv run python -m cli publish --tier gold
@@ -323,7 +330,7 @@ uv run lint
 |-----------|-------|-------|
 | Bronze pipeline — collector, provider, workflow/cron, releases | [@notlega](https://github.com/notlega) | ADRs 0003–0006 |
 | Silver — transform schema, R2, backfill/reprocess | [@notlega](https://github.com/notlega) | silver v2 contract |
-| Gold layer — route profiles, lead curves, forward curve, spike warnings | [@josephyqf](https://github.com/josephyqf) | [runbook](gold_layer.md) |
+| Gold layer — route profiles, lead curves, forward curve, spike warnings | [@josephyqf](https://github.com/josephyqf) | [runbook](./gold_layer.md) |
 | Dashboard + forecasting/ML | [@josephyqf](https://github.com/josephyqf) | roadmap open items |
 | Docs / ADRs | shared | touch → update |
 
