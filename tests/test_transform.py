@@ -325,6 +325,13 @@ def test_transform_maps_tokyo_airport_name() -> None:
     assert resolve_iata("Tokyo Haneda Airport") == "HND"
 
 
+def test_transform_maps_taiwan_airport_name() -> None:
+    """Taiwan Taoyuan International Airport → TPE."""
+    from collector.airports import resolve_iata
+
+    assert resolve_iata("Taiwan Taoyuan International Airport") == "TPE"
+
+
 def test_transform_schema_lean_raw(tmp_path: Path) -> None:
     """Old raw JSONL lacking return_date/flight_type transforms with NULLs."""
     from cli.transform import transform_jsonl
