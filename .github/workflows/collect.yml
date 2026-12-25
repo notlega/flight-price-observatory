@@ -33,10 +33,10 @@ jobs:
     env:
       ANCHOR_DATE: 2026-08-18
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
 
       - name: Install dependencies
         run: uv sync --no-dev
@@ -52,8 +52,8 @@ jobs:
           backfill_date = "${{ inputs.backfill_date }}"
           if backfill_date:
               today = date.fromisoformat(backfill_date)
-          # If schedule delayed past midnight (common for late-running workflows),
-          # use yesterday to stay aligned with the intended scheduled day.
+          # schedule fired after midnight utc: a delayed run attributes to the
+          # previous scheduled day
           elif "${{ github.event_name }}" == "schedule" and now.hour < 6:
               today -= timedelta(days=1)
           offset = (today - anchor).days
@@ -93,7 +93,7 @@ jobs:
 
       - name: Restore search state
         if: steps.resume.outputs.continue == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: storage/db/search_state.db
           key: ${{ env.CYCLE_TAG }}-search-state-${{ env.RUN_TS }}
@@ -112,7 +112,7 @@ jobs:
           uv run python -m cli search --max-days "$MAX_DAYS" $CONTINUE_FLAG
 
       - name: Cache search state
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         if: always() && hashFiles('storage/db/search_state.db') != ''
         with:
           path: storage/db/search_state.db
@@ -135,7 +135,7 @@ jobs:
           mv "${{ steps.convert.outputs.jsonl }}.gz" "storage/raw/$ASSET"
 
       - name: Create draft release
-        uses: softprops/action-gh-release@v2.6.0
+        uses: softprops/action-gh-release@v3.1.0
         with:
           tag_name: ${{ env.CYCLE_TAG }}
           name: bronze-${{ env.CYCLE_DATE }}
