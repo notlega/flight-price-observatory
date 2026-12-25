@@ -21,6 +21,7 @@ _REQUIRED = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BU
 # pending — see PR flags). Kept here so the dashboard shows one route, not two.
 _EXTRA_NAME_TO_IATA = {"Taiwan Taoyuan International Airport": "TPE"}
 
+
 def _cached[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
     """LRU-cache a seam read (args are hashable: connection identity + scalars).
 
