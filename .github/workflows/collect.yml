@@ -162,10 +162,20 @@ jobs:
       - name: Verify release asset
         if: success()
         run: |
-          gh release view "$CYCLE_TAG" --json assets --jq '.assets[].name' \
-            | grep -qxF "$ASSET" \
-            && echo "asset present: $ASSET" \
-            || (echo "::error::asset missing: $ASSET on $CYCLE_TAG"; exit 1)
+          asset=""
+          for i in 1 2 3; do
+            asset=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
+              --paginate \
+              --jq "[.[] | select(.tag_name==\"$CYCLE_TAG\").assets[].name] | index(\"$ASSET\") != null")
+            [ "$asset" = "true" ] && break
+            echo "attempt $i: asset $ASSET not found on $CYCLE_TAG, retrying in 10s"
+            sleep 10
+          done
+          if [ "$asset" != "true" ]; then
+            echo "::error::asset missing: $ASSET on $CYCLE_TAG"
+            exit 1
+          fi
+          echo "asset present: $ASSET"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

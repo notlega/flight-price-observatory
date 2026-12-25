@@ -159,7 +159,8 @@ def test_main_dispatch_routes_to_publish_run(monkeypatch):
     mainmod.main()
     assert fake.called
     args = fake.call_args.args[0]
-    assert args.input == "storage/silver"
+    assert args.input is None  # resolved per-tier inside run()
+    assert args.tier == "silver"
 
 
 def test_transform_run_writes_partitioned_parquet(monkeypatch, tmp_path, capsys):
@@ -207,12 +208,38 @@ def test_publish_uploads_parquet_tree(monkeypatch, tmp_path, capsys):
 
     monkeypatch.setattr(publish_mod, "_r2_client", lambda: FakeClient())
     monkeypatch.setenv("R2_BUCKET", "bucket")
-    publish_mod.run(argparse.Namespace(input=str(tmp_path)))
+    publish_mod.run(argparse.Namespace(input=str(tmp_path), tier="silver"))
     assert len(uploaded) == 2
     assert uploaded[0][1] == "bucket"
     assert uploaded[0][2] == "silver/a.parquet"
     assert uploaded[1][2] == "silver/sub/b.parquet"
     assert "Uploaded 2 Parquet files" in capsys.readouterr().out
+
+
+def test_publish_gold_tier_uploads_to_gold_prefix(monkeypatch, tmp_path, capsys):
+    import cli.publish as publish_mod
+
+    (tmp_path / "route_daily_profile").mkdir()
+    (tmp_path / "route_daily_profile" / "a.parquet").write_text("x")
+
+    uploaded: list[tuple[str, str, str]] = []
+
+    class FakeClient:
+        def upload_file(self, path, bucket, key):
+            uploaded.append((path, bucket, key))
+
+    monkeypatch.setattr(publish_mod, "_r2_client", lambda: FakeClient())
+    monkeypatch.setenv("R2_BUCKET", "bucket")
+    assert publish_mod._DEFAULT_INPUTS["gold"] == "storage/gold"
+    publish_mod.run(argparse.Namespace(input=str(tmp_path), tier="gold"))
+    assert uploaded == [
+        (
+            str(tmp_path / "route_daily_profile" / "a.parquet"),
+            "bucket",
+            "gold/route_daily_profile/a.parquet",
+        ),
+    ]
+    assert "s3://bucket/gold/" in capsys.readouterr().out
 
 
 def test_publish_missing_env_exits(monkeypatch):
@@ -228,3 +255,110 @@ def test_publish_missing_env_exits(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         publish_mod._r2_client()
     assert exc.value.code != 0
+
+
+def test_main_dispatch_routes_to_gold_run(monkeypatch):
+    fake = MagicMock()
+    monkeypatch.setattr("cli.gold.run", fake)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["obs", "gold", "--input", "silver", "--output", "gold_out"],
+    )
+    mainmod.main()
+    assert fake.called
+    args = fake.call_args.args[0]
+    assert args.input == "silver"
+    assert args.output == "gold_out"
+
+
+def test_main_dispatch_routes_to_forecast_run(monkeypatch):
+    fake = MagicMock()
+    monkeypatch.setattr("cli.forecast.run", fake)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "obs",
+            "forecast",
+            "--predict",
+            "--origin",
+            "SIN",
+            "--destination",
+            "KUL",
+            "--dep-date",
+            "2027-01-06",
+        ],
+    )
+    mainmod.main()
+    assert fake.called
+    args = fake.call_args.args[0]
+    assert args.predict is True
+    assert args.origin == "SIN"
+    assert args.destination == "KUL"
+    assert args.dep_date == "2027-01-06"
+
+
+def test_gold_run_prints_table_counts(monkeypatch, tmp_path, capsys):
+    import cli.gold as gold_mod
+
+    executed: list[str] = []
+
+    class FakeDuckDB:
+        def execute(self, sql: str):
+            executed.append(sql)
+
+            class Result:
+                def fetchone(self):
+                    return (42,)
+
+            return Result()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("duckdb.connect", lambda *a, **k: FakeDuckDB())
+    monkeypatch.setattr(gold_mod, "materialize_partition_cols", lambda d: None)
+    out = tmp_path / "gold"
+    gold_mod.run(argparse.Namespace(input="silver_dir", output=str(out)))
+    assert any("CREATE OR REPLACE VIEW gold_base" in e for e in executed)
+    assert any("read_parquet('silver_dir/**/*.parquet')" in e for e in executed)
+    captured = capsys.readouterr().out
+    assert "42" in captured
+    assert str(out) in captured
+
+
+def test_gold_run_builds_all_gold_tables(monkeypatch, tmp_path, capsys):
+    import cli.gold as gold_mod
+
+    executed: list[str] = []
+
+    class FakeDuckDB:
+        def execute(self, sql: str):
+            executed.append(sql)
+
+            class Result:
+                def fetchone(self):
+                    return (7,)
+
+            return Result()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("duckdb.connect", lambda *a, **k: FakeDuckDB())
+    monkeypatch.setattr(gold_mod, "materialize_partition_cols", lambda d: None)
+    gold_mod.run(argparse.Namespace(input="silver_dir", output="out"))
+    copy_sqls = [e for e in executed if e.lstrip().startswith("COPY")]
+    assert len(copy_sqls) == 6  # profile + 2 side + lead + forward + spike
+    for table in (
+        "route_daily_profile",
+        "airline_share",
+        "stops_distribution",
+        "lead_time_curve",
+        "forward_curve",
+        "price_spike_warning",
+    ):
+        assert any(table in e for e in copy_sqls)
+    assert all("PARTITION_BY (origin, destination)" in e for e in copy_sqls)
+    assert all("COMPRESSION 'zstd'" in e for e in copy_sqls)
