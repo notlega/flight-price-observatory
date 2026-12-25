@@ -52,8 +52,8 @@ jobs:
           backfill_date = "${{ inputs.backfill_date }}"
           if backfill_date:
               today = date.fromisoformat(backfill_date)
-          # If schedule delayed past midnight (common for late-running workflows),
-          # use yesterday to stay aligned with the intended scheduled day.
+          # schedule fired after midnight utc: a delayed run attributes to the
+          # previous scheduled day
           elif "${{ github.event_name }}" == "schedule" and now.hour < 6:
               today -= timedelta(days=1)
           offset = (today - anchor).days
