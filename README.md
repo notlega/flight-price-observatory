@@ -114,6 +114,7 @@ Totals: ~145 runs, ~3,850 files, ~2.1 GB, ~66M rows as of Dec 2026, growing ever
 | 2026-09-02 | — | — | w90 collected but release-verify step failed early (since fixed); cache save failed before upload |
 | 2026-09-03 | — | — | day0 (full) run failed; departure dates re-covered by cycle-20260907 |
 | 2026-09-06 | — | — | day3 w90 upload hit immutable-release 422 (create-step published prematurely; fixed by draft-always + per-day cache key) — recoverable dates re-covered by cycle-20260907 |
+| 2026-12-23 | ✅ | ✅ (recovered) | verify step false-failed on a draft release (releases-by-tag endpoint excludes drafts); w60 raw uploaded fine, silver re-published locally from the asset — fix: draft-proof verify with retry |
 
 Missing days are permanent where noted: past booking-window dates are unsearchable, so a failed/lost run cannot be re-collected. 0818/0826/0831/0902 have neither bronze nor silver. Draft releases: `bronze-20260830` holds full (0830) + w60 (0901), but lost w30 (0831) + w90 (0902); `bronze-20260903` holds w30 (0904) + w60 (0905), but lost day0 full (0903) + w90 (0906) — re-covered by cycle-20260907.
 
