@@ -1,0 +1,38 @@
+version: 2
+
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "daily"
+      time: "09:00"
+      timezone: "Asia/Singapore"
+    target-branch: "dev"
+    open-pull-requests-limit: 5
+    labels:
+      - "build"
+      - "ci"
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "daily"
+      time: "09:00"
+      timezone: "Asia/Singapore"
+    target-branch: "dev"
+    open-pull-requests-limit: 10
+    labels:
+      - "build"
+      - "collector"
+    groups:
+      python-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # marimo is deliberately loose (>=) in the gold extra, avoid churn
+      - dependency-name: "marimo"
