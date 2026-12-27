@@ -39,12 +39,15 @@ nav:
   - Design: design.md
   - Gold Layer: gold_layer.md
   - ADRs:
-    - 0001 - Cloudflare R2: decisions/0001-cloudflare-r2.md
-    - 0002 - Parquet: decisions/0002-parquet.md
-    - 0003 - Provider Abstraction: decisions/0003-provider-abstraction.md
-    - 0004 - Proxy Reliability: decisions/0004-proxy-reliability.md
-    - 0005 - Pipeline Hardening: decisions/0005-pipeline-hardening.md
-    - 0006 - Scheduling: decisions/0006-scheduling.md
+      - 0001 - Cloudflare R2: decisions/0001-cloudflare-r2.md
+      - 0002 - Parquet: decisions/0002-parquet.md
+      - 0003 - Provider Abstraction: decisions/0003-provider-abstraction.md
+      - 0004 - Proxy Reliability: decisions/0004-proxy-reliability.md
+      - 0005 - Pipeline Hardening: decisions/0005-pipeline-hardening.md
+      - 0006 - Scheduling: decisions/0006-scheduling.md
+      - 0007 - Gold Layer: decisions/0007-gold-layer.md
+  - Analysis:
+      - Null Price Drift: analysis/null-price-drift.md
 
 markdown_extensions:
   - admonition
