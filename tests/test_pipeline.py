@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from fli.models import Airport
+from fli.search.exceptions import SearchBackendError
 
 from collector.errors import (
     ErrorType,
@@ -125,6 +126,10 @@ async def test_attempt_once_empty_list_is_data_error():
         (ProviderTimeoutError("t"), ErrorType.TIMEOUT),
         (ProviderConnectionError("c"), ErrorType.CONNECTION),
         (ProviderDataError("d"), ErrorType.DATA),
+        (
+            SearchBackendError("Google Flights returned error 13 (INTERNAL)"),
+            ErrorType.RATE_LIMITED,
+        ),
         (RuntimeError("boom"), ErrorType.OTHER),
     ],
 )
@@ -160,6 +165,43 @@ async def test_attempt_once_429_parks_proxy():
     )
     assert result.error_type == ErrorType.RATE_LIMITED
     assert pipeline.rotator.rate_limited == [(proxy, 60)]
+
+
+async def test_attempt_once_backend_error_parks_proxy():
+    """google error 13 parks the proxy like a 429 instead of hitting OTHER."""
+    proxy = make_proxy()
+    pipeline = _make_pipeline(
+        provider=FakeProvider(
+            script=[SearchBackendError("Google Flights returned error 13 (INTERNAL)")]
+        ),
+        rotator=FakeRotator(proxies=[proxy]),
+    )
+    result = await pipeline._attempt_once(
+        pipeline.providers[0], SIN, KUL, DEP, None, AsyncMock()
+    )
+    assert result.error_type == ErrorType.RATE_LIMITED
+    assert result.proxy_info is proxy
+    assert pipeline.rotator.rate_limited == [(proxy, 60)]
+
+
+async def test_backend_error_stored_as_retryable():
+    """error 13 failure rows carry error_type=RATE_LIMITED, retryable."""
+    proxy = make_proxy()
+    pipeline = _make_pipeline(
+        provider=FakeProvider(
+            script=[SearchBackendError("Google Flights returned error 13 (INTERNAL)")]
+            * 12
+        ),
+        rotator=FakeRotator(proxies=[proxy]),
+    )
+    await pipeline._search_and_store(
+        _task(pipeline.providers[0]),
+        AsyncMock(),
+        retry_round=0,
+    )
+    row = pipeline.repo.upserts[-1]
+    assert row["success"] is False
+    assert row["error_type"] == ErrorType.RATE_LIMITED
 
 
 async def test_attempt_once_blocked_reports_stub_as_data():

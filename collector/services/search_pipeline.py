@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 from curl_cffi.requests import AsyncSession
 from fli.models import Airport
+from fli.search.exceptions import SearchBackendError
 
 from collector.config import (
     DEFAULT_CURRENCY,
@@ -176,6 +177,12 @@ class BulkSearchPipeline:
             return AttemptResult(None, ErrorType.CONNECTION, proxy_info)
         except ProviderDataError:
             return AttemptResult(None, ErrorType.DATA, proxy_info)
+        except SearchBackendError:
+            # google rejected the request through this proxy (error 13 storm,
+            # jan 2 run logged 27,540 of these): park it so the worker stops
+            # hammering google through a flagged ip
+            await self.rotator.report_rate_limited(proxy_info)
+            return AttemptResult(None, ErrorType.RATE_LIMITED, proxy_info)
         except Exception as e:
             logger.warning(
                 "Unexpected failure for %s->%s on %s via %s: %s",
